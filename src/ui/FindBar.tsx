@@ -25,6 +25,7 @@ export function FindBar(props: Props) {
       accessibilityLabel={label}
       tooltip={<Text>{`${label} (${keymap.label(shortcut)})`}</Text>}
       disabled={props.result.count === 0}
+      focusable={false}
       onPress={onPress}
       style={iconButtonStyle}
       hoverStyle={controlHoverStyle()}

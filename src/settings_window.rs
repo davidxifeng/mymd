@@ -298,15 +298,13 @@ mod macos {
     }
 
     fn start_dev(url: String) -> DevClient {
+        let mut info = HostInfo::new(HostPlatform::MacOs);
+        info.device = "StoatMD Settings".into();
+        info.bytecode_version = nsh_js::BYTECODE_VERSION.into();
+        info.ui_sets = vec!["nsh/base".into(), "stoatmd/native".into()];
         DevClient::start(
             url,
-            HostInfo {
-                device: "StoatMD Settings".into(),
-                platform: HostPlatform::MacOs,
-                bytecode_version: nsh_js::BYTECODE_VERSION.into(),
-                ui_sets: vec!["nsh/base".into(), "stoatmd/native".into()],
-                tests: false,
-            },
+            info,
             |event| {
                 if let DevEvent::Bundle {
                     format,

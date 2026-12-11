@@ -10,8 +10,7 @@ license = "PolyForm-Noncommercial-1.0.0"
 publish = false
 
 [dependencies]
-nsh-core = "=0.6.1"
-nsh-base = "=0.6.1"
+nsh-core = "=0.9.0"
 stoatmd-core = { path = "crates/stoatmd-core" }
 notify = "7"
 serde_json = "1"
@@ -22,10 +21,10 @@ rfd = "0.15"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 dispatch2 = "0.3"
-nsh-platform-macos = "=0.6.1"
-nsh-engine = { version = "=0.6.1", default-features = false }
-nsh-dev = { version = "=0.6.1", features = ["client"] }
-nsh-js = { version = "=0.6.1", default-features = false, features = ["crypto"] }
+nsh-platform-macos = "=0.9.0"
+nsh-engine = { version = "=0.9.0", default-features = false }
+nsh-dev = { version = "=0.9.0", features = ["client"] }
+nsh-js = { version = "=0.9.0", default-features = false, features = ["crypto"] }
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
     "std",

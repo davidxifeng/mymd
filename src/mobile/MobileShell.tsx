@@ -651,15 +651,15 @@ function MobileApp(props: { library: MobileLibrary; connected: boolean; nativeCh
 
   const libraryPage = () => <NavPageI testID="mobile-library-page"
     headerVisible={ios} title={ios ? (libraryTitleCollapsed() ? (tab() === "favorites" ? t("mobile.favorites") : t("mobile.library")) : "") : undefined}
-    header={ios ? undefined : <LibraryNav connected={props.connected} statusVisible={!!syncStatus(syncRuntime.phase(), syncRuntime.progress(), shownSyncError())} onSettings={() => { Keyboard.dismiss(); show("settings"); }}
-      onSync={() => { void sync(true).catch(err => lib.error.set(String(err))); }}
-      onPause={() => syncRuntime.pauseSync()} onResume={() => syncRuntime.resumeSync()}
-      onRetry={() => { void sync(true).catch(err => lib.error.set(String(err))); }} />}
     headerRight={ios ? <Button testID="mobile-new-note" accessibilityLabel={t("note.new")} disabled={busy()}
       onPress={() => newNote(selectedFolder())} style={{ width: 1, height: 1, opacity: 0 }}><Text> </Text></Button> : undefined}
     ios={ios ? { headerRightSystemItem: "compose" } : undefined}
     statusBar={{ foreground: mobileIsDark() ? "light" : "dark" }} style={{ backgroundColor: ios ? mobileColors().list : mobileColors().paper }}>
     <LibraryPage library={lib} connected={props.connected} busy={busy()} ios={ios} wide={wide()}
+      nav={ios ? undefined : <LibraryNav connected={props.connected} statusVisible={!!syncStatus(syncRuntime.phase(), syncRuntime.progress(), shownSyncError())} onSettings={() => { Keyboard.dismiss(); show("settings"); }}
+        onSync={() => { void sync(true).catch(err => lib.error.set(String(err))); }}
+        onPause={() => syncRuntime.pauseSync()} onResume={() => syncRuntime.resumeSync()}
+        onRetry={() => { void sync(true).catch(err => lib.error.set(String(err))); }} />}
       selectedPath={() => lib.note()?.path ?? ""} favorites={() => favoriteSet()}
       onOpen={openNote} onRecycle={path => { void running(async () => { await lib.recyclePath(path); }); }}
       onSync={() => sync(true)} syncError={shownSyncError} onSettings={() => show("settings")} settingsOpen={() => panel() === "settings"} settingsTap={props.settingsTap}
@@ -754,7 +754,7 @@ function MobileApp(props: { library: MobileLibrary; connected: boolean; nativeCh
           </View>
         </View>
       </InputAccessoryView>
-      {finding() ? <MobileFindBar query={findText()} total={findHits().length}
+      {finding() ? <MobileFindBar top={ios ? 8 : 58 + bottom().top} query={findText()} total={findHits().length}
         current={findHits().length ? findHit() : -1} onQuery={queryFind}
         onNext={() => goToHit(findHit() + 1)} onPrevious={() => goToHit(findHit() - 1)} onClose={closeFind} /> : null}
     </View>
@@ -998,6 +998,7 @@ function LibraryPage(props: {
   onTitleCollapsed: (collapsed: boolean) => void;
   error?: JSX.Element;
   conflict?: JSX.Element;
+  nav?: JSX.Element;
 }) {
   const lib = props.library;
   const c = mobileColors();
@@ -1229,6 +1230,7 @@ function LibraryPage(props: {
         </View>}
       </View>}
     </Scroll>
+    {props.nav}
 
     </View>
 
@@ -1298,13 +1300,6 @@ function SwipeRow(props: { path: string; selected: boolean; swipe: SwipeState; r
     }
   };
   return <View style={{ overflow: "hidden" }}>
-    {open() ? <Button testID={`mobile-swipe-delete-${props.path}`} accessibilityLabel={t("mobile.recycle")}
-      onPress={() => { props.swipe.close(); props.swipe.onRecycle(props.path); }}
-      style={{ position: "absolute", top: 0, bottom: 0, right: 0, width: 88, alignItems: "center", justifyContent: "center", gap: 4,
-        backgroundColor: mobileIsDark() ? "#FF453A" : "#FF3B30" }}>
-      <Icon name="trash" color="#FFFFFF" size={19} />
-      <Text style={{ fontSize: 12, fontWeight: 500, color: "#FFFFFF" }}>{t("mobile.recycle")}</Text>
-    </Button> : null}
     <View
       style={{ transform: [{ translateX: drag }], backgroundColor: props.selected ? c.accentSoft : c.list }}
       {...(open() ? {} : {
@@ -1316,6 +1311,13 @@ function SwipeRow(props: { path: string; selected: boolean; swipe: SwipeState; r
       })}>
       {props.render()}
     </View>
+    {open() ? <Button testID={`mobile-swipe-delete-${props.path}`} accessibilityLabel={t("mobile.recycle")}
+      onPress={() => { props.swipe.close(); props.swipe.onRecycle(props.path); }}
+      style={{ position: "absolute", top: 0, bottom: 0, right: 0, width: 88, alignItems: "center", justifyContent: "center", gap: 4,
+        backgroundColor: mobileIsDark() ? "#FF453A" : "#FF3B30" }}>
+      <Icon name="trash" color="#FFFFFF" size={19} />
+      <Text style={{ fontSize: 12, fontWeight: 500, color: "#FFFFFF" }}>{t("mobile.recycle")}</Text>
+    </Button> : null}
   </View>;
 }
 
@@ -1404,14 +1406,14 @@ function ReaderDock(props: { content: string; bottom: number; onOutline: () => v
 }
 
 /** 阅读视图的查找条：浮在正文顶部，不挡导航栏。 */
-function MobileFindBar(props: { query: string; total: number; current: number; onQuery: (query: string) => void; onNext: () => void; onPrevious: () => void; onClose: () => void }) {
+function MobileFindBar(props: { top: number; query: string; total: number; current: number; onQuery: (query: string) => void; onNext: () => void; onPrevious: () => void; onClose: () => void }) {
   const c = mobileColors();
   const step = (id: string, label: string, text: string, onPress: () => void) =>
     <Button testID={id} accessibilityLabel={label} disabled={props.total === 0} onPress={onPress}
       style={{ width: 36, height: 40, alignItems: "center", justifyContent: "center", opacity: props.total === 0 ? 0.35 : 1 }}>
       <Text style={{ fontSize: 17, color: c.accent }}>{text}</Text>
     </Button>;
-  return <View testID="mobile-find" style={{ position: "absolute", top: 8, left: 10, right: 10, height: 48, paddingLeft: 12, paddingRight: 2,
+  return <View testID="mobile-find" style={{ position: "absolute", top: props.top, left: 10, right: 10, height: 48, paddingLeft: 12, paddingRight: 2,
     flexDirection: "row", alignItems: "center", gap: 2, ...glassStyle(14), zIndex: 10 }}>
     <Icon name="magnifying-glass" color={c.ink3} size={16} />
     <Input testID="mobile-find-input" accessibilityLabel={t("find.placeholder")} placeholder={t("find.placeholder")}

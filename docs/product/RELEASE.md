@@ -93,7 +93,7 @@ GitHub 托管的 macOS arm64 runner 偶尔分配不到机器：任务排队 15 �
 `.github/workflows/desktop-release-retry.yml` 会找出「失败但从未被机器领取」的任务并
 自动重跑，同一轮最多三次；真正跑过再失败的任务不会被自动重跑，仍然需要人工查看。
 
-每个平台都在原生系统上打包。nsh 0.6.1 交叉编译需要额外的目标工具链（例如 Windows
+每个平台都在原生系统上打包。nsh 0.9.0 交叉编译需要额外的目标工具链（例如 Windows
 需要 cargo-xwin / MSVC 目标）；脚本会拒绝在不匹配的主机运行。
 
 在 Windows 上：
