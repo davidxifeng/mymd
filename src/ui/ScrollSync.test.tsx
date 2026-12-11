@@ -150,3 +150,69 @@ test("ScrollSync：编辑字号放大后重新测量，双栏仍能同步到底"
   expect(after.em).toBeGreaterThan(before.em);
   expect(Math.abs(after.e / after.em - after.p / after.pm)).toBeLessThan(0.02);
 });
+
+test("ScrollSync：切换分栏、预览与源码模式应保留并同步滚动位置", async () => {
+  const app = await open("./ScrollSync.harness.tsx", { width: 1200, height: 800, platform: "macos" });
+  await app.waitUntil(() => snap(app).em > 0 && snap(app).pm > 0);
+
+  await app.hover("id:pane-editor");
+  await app.scroll("id:pane-editor", 1400);
+  await app.waitUntil(() => snap(app).e > 800 && snap(app).p > 1000, { timeout: 10000 });
+  const inSplit = snap(app);
+  const splitRatio = inSplit.e / inSplit.em;
+
+  await app.press("id:mode-preview");
+  await app.waitUntil(() => {
+    const s = snap(app);
+    return s.pm > 0 && s.p > 800 && Math.abs(s.p / s.pm - splitRatio) < 0.05;
+  }, { timeout: 10000 });
+
+  await app.scroll("id:pane-preview", 1200);
+  await app.waitUntil(() => snap(app).p > inSplit.p + 500, { timeout: 10000 });
+  const inPreview = snap(app);
+  const previewRatio = inPreview.p / inPreview.pm;
+
+  await app.press("id:mode-edit");
+  await app.waitUntil(() => {
+    const s = snap(app);
+    return s.em > 0 && s.e > inSplit.e + 200 && Math.abs(s.e / s.em - previewRatio) < 0.05;
+  }, { timeout: 10000 });
+
+  await app.press("id:mode-split");
+  await app.waitUntil(() => {
+    const s = snap(app);
+    return s.em > 0 && s.pm > 0 && Math.abs(s.e / s.em - previewRatio) < 0.05 && Math.abs(s.p / s.pm - previewRatio) < 0.05;
+  }, { timeout: 10000 });
+});
+
+test("ScrollSync：笔记滚动位置持久记忆，切换笔记与重启后自动恢复", async () => {
+  const app = await open("./ScrollSync.harness.tsx", { width: 1200, height: 800, platform: "macos" });
+  await app.waitUntil(() => snap(app).em > 0 && snap(app).pm > 0);
+
+  await app.hover("id:pane-editor");
+  await app.scroll("id:pane-editor", 1800);
+  await app.waitUntil(() => snap(app).e > 1000 && snap(app).p > 1200, { timeout: 10000 });
+  await app.waitUntil(() => (app.storage()["vault.scroll:harness-vault"] ?? "").includes("doc-a.md"), { timeout: 5000 });
+  const savedSnap = snap(app);
+  const savedRatio = savedSnap.e / savedSnap.em;
+
+  await app.press("id:switch-doc-b");
+  await app.waitUntil(() => snap(app).e === 0 && snap(app).p === 0, { timeout: 10000 });
+
+  await app.press("id:switch-doc-a");
+  await app.waitUntil(() => {
+    const s = snap(app);
+    return s.em > 0 && s.pm > 0 && Math.abs(s.e / s.em - savedRatio) < 0.05 && Math.abs(s.p / s.pm - savedRatio) < 0.05;
+  }, { timeout: 10000 });
+
+  const again = await open("./ScrollSync.harness.tsx", {
+    width: 1200,
+    height: 800,
+    platform: "macos",
+    storage: app.storage(),
+  });
+  await again.waitUntil(() => {
+    const s = snap(again);
+    return s.em > 0 && s.pm > 0 && s.e > 1000 && Math.abs(s.e / s.em - savedRatio) < 0.05 && Math.abs(s.p / s.pm - savedRatio) < 0.05;
+  }, { timeout: 10000 });
+});

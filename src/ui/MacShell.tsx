@@ -11,7 +11,16 @@ import { findShortcuts, type FindAction, type FindRequest } from "./findShortcut
 import { Icon } from "./Icon";
 import { librarySearch } from "./librarySearch";
 import { locale, t } from "./i18n";
-import { loadSavedExpandedFolders, loadSavedRoot, saveExpandedFolders, saveRoot } from "./prefs";
+import {
+  loadSavedExpandedFolders,
+  loadSavedLastNote,
+  loadSavedRoot,
+  loadSavedScrollMap,
+  saveExpandedFolders,
+  saveLastNote,
+  saveRoot,
+  saveScrollMap,
+} from "./prefs";
 import { scrollEditorToLine, scrollPreviewToIndex } from "./scrollSync";
 import type { SettingsTab } from "./SettingsSheet";
 import { createSettingsWindow } from "./settingsWindow";
@@ -111,6 +120,32 @@ export function MacShell() {
   let liveText = "";
   /** 自己写入过的文件，忽略随后 watcher 报回的变更。 */
   const selfWrites = new Map<string, number>();
+  /** 各笔记上次的滚动比例（0..1），由当前库加载并防抖回写。 */
+  let scrollMap = new Map<string, number>();
+  let scrollSaveTimer: ReturnType<typeof setTimeout> | null = null;
+  let lastNoteId = "";
+
+  const flushScrollSave = () => {
+    if (scrollSaveTimer) {
+      clearTimeout(scrollSaveTimer);
+      scrollSaveTimer = null;
+    }
+    const root = vaultRoot();
+    if (root) void saveScrollMap(root, scrollMap);
+  };
+
+  const recordScrollProgress = (docId: string, progress: number) => {
+    const key = normalizeVaultPath(docId);
+    if (!key) return;
+    scrollMap.delete(key);
+    if (progress > 0) scrollMap.set(key, progress);
+    if (scrollSaveTimer) clearTimeout(scrollSaveTimer);
+    scrollSaveTimer = setTimeout(() => {
+      scrollSaveTimer = null;
+      const root = vaultRoot();
+      if (root) void saveScrollMap(root, scrollMap);
+    }, 300);
+  };
 
   const listEntriesAsync = (v: Vault): Promise<VaultEntryDto[]> =>
     typeof v.listRecursiveAsync === "function"
@@ -223,8 +258,10 @@ export function MacShell() {
       selectedNoteId.set(hit.id);
       return;
     }
-    if (nextNotes[0]) {
-      void openNote(v, nextNotes[0].id, false, false);
+    const preferredLast = lastNoteId ? nextNotes.find((n) => n.id === lastNoteId) : undefined;
+    const fallback = preferredLast ?? nextNotes[0];
+    if (fallback) {
+      void openNote(v, fallback.id, false, false);
       return;
     }
     clearEditor();
@@ -246,6 +283,8 @@ export function MacShell() {
       previewDraft.set(note.content);
       selectedNoteId.set(note.path);
       folderId.set(parentOf(note.path));
+      lastNoteId = note.path;
+      void saveLastNote(v.root, note.path);
       if (reveal) expandAncestors(note.path);
       status.set("");
     } catch (err) {
@@ -296,6 +335,7 @@ export function MacShell() {
 
   const openVaultAt = async (root: string, failOnError = false) => {
     await flushSave();
+    flushScrollSave();
     try {
       const v = Vault.open(root);
       vault.set(v);
@@ -306,6 +346,8 @@ export function MacShell() {
       folderId.set("");
       selectedNoteId.set("");
       expandedFolders.set(await loadSavedExpandedFolders(v.root));
+      scrollMap = await loadSavedScrollMap(v.root);
+      lastNoteId = normalizeVaultPath((await loadSavedLastNote(v.root)) ?? "");
       query.set("");
       opened.set(null);
       inspectorOpen.set(false);
@@ -776,6 +818,7 @@ export function MacShell() {
         statusTimer = null;
       }
       cancelPreview();
+      flushScrollSave();
     });
   });
 
@@ -994,6 +1037,8 @@ export function MacShell() {
                     searchEnabled={searchEnabled()}
                     onRevealEditor={() => changeMode("split")}
                     onVisibleBlock={(index) => visibleBlock.set(index)}
+                    initialScrollProgress={opened() ? (scrollMap.get(normalizeVaultPath(opened()!.path)) ?? 0) : 0}
+                    onScrollProgress={recordScrollProgress}
                     onOpenLink={(href) => {
                       const v = vault();
                       if (!v) return;

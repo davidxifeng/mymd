@@ -144,3 +144,54 @@ export async function saveExpandedFolders(root: string, folders: readonly string
   const unique = Array.from(new Set(folders.filter((v) => v.length > 0)));
   await Storage.setItem(expandedFoldersKey(root), JSON.stringify(unique));
 }
+
+const SCROLL_POS_PREFIX = "vault.scroll:";
+const LAST_NOTE_PREFIX = "vault.lastNote:";
+const MAX_SCROLL_ENTRIES = 200;
+
+function vaultScopedKey(prefix: string, root: string): string {
+  return `${prefix}${root.replace(/\/+$/, "") || "/"}`;
+}
+
+/** 读取指定库各笔记上次的滚动比例（0..1）。 */
+export async function loadSavedScrollMap(root: string): Promise<Map<string, number>> {
+  const map = new Map<string, number>();
+  try {
+    const raw = await Storage.getItem(vaultScopedKey(SCROLL_POS_PREFIX, root));
+    if (!raw) return map;
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return map;
+    for (const entry of parsed) {
+      if (
+        Array.isArray(entry) &&
+        entry.length === 2 &&
+        typeof entry[0] === "string" &&
+        typeof entry[1] === "number" &&
+        Number.isFinite(entry[1]) &&
+        entry[1] >= 0 &&
+        entry[1] <= 1
+      ) {
+        map.set(entry[0], entry[1]);
+      }
+    }
+  } catch {
+    // 忽略损坏的滚动记录
+  }
+  return map;
+}
+
+/** 持久化指定库各笔记的滚动比例（保留最近 200 篇）。 */
+export async function saveScrollMap(root: string, map: ReadonlyMap<string, number>): Promise<void> {
+  const entries = Array.from(map.entries()).slice(-MAX_SCROLL_ENTRIES);
+  await Storage.setItem(vaultScopedKey(SCROLL_POS_PREFIX, root), JSON.stringify(entries));
+}
+
+/** 读取指定库上次打开的笔记路径。 */
+export async function loadSavedLastNote(root: string): Promise<string | null> {
+  return (await Storage.getItem(vaultScopedKey(LAST_NOTE_PREFIX, root))) ?? null;
+}
+
+/** 持久化指定库上次打开的笔记路径。 */
+export async function saveLastNote(root: string, path: string): Promise<void> {
+  await Storage.setItem(vaultScopedKey(LAST_NOTE_PREFIX, root), path);
+}

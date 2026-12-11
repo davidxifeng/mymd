@@ -1,4 +1,4 @@
-import { List, View, batch, cleanup, computed, effect, keymap, openUrl, signal, type InputRef } from "nsh";
+import { List, View, batch, cleanup, computed, effect, keymap, openUrl, signal, type InputRef, type ListRef } from "nsh";
 import { Editor, ResizablePanel, ResizablePanelGroup, TextView, type EditorDecoration, type EditorRef, type EditorSearchResult, type TextViewStyles } from "nsh/base";
 import { Vault } from "stoatmd/native";
 import { FindBar } from "./FindBar";
@@ -28,16 +28,22 @@ import {
   attachEditor,
   attachHiddenEditor,
   attachPreview,
+  currentScrollProgress,
+  detachEditor,
+  detachHiddenEditor,
+  detachPreview,
   handlePreviewScroll,
   markEditorActivity,
   markEditorFocus,
   markEditorHover,
   refreshPreviewMetrics,
+  restoreDocumentScroll,
   scrollPreviewToIndex,
   setEditorViewHeight,
   setHiddenViewHeight,
   setPreviewViewHeight,
   setSyncMode,
+  watchScrollProgress,
 } from "./scrollSync";
 
 type Props = {
@@ -52,6 +58,8 @@ type Props = {
   findRequest?: FindRequest;
   searchEnabled?: boolean;
   onOpenLink?: (href: string) => void;
+  initialScrollProgress?: number;
+  onScrollProgress?: (documentId: string, progress: number) => void;
   onRevealEditor: () => void;
   /** 阅读模式视口顶部块（目录滚动高亮用）。 */
   onVisibleBlock?: (index: number) => void;
@@ -392,7 +400,12 @@ export function EditorWorkspace(props: Props) {
     decorationCache = { text, preset, mode, value };
     return value;
   };
-  const editorPane = (isSplit: boolean) => (
+  const editorPane = (isSplit: boolean) => {
+    const paneHorizontalPadding = isSplit ? 12 : (editorWidth() >= 760 ? 28 : 16);
+    const paneMaxWidth = isSplit ? "100%" : editorMeasureWidth();
+    let mountedEditor: EditorRef | null = null;
+    let mountedHidden: EditorRef | null = null;
+    return (
     <View
       style={{ flex: 1, backgroundColor: colors().editor, position: "relative" }}
       testID="pane-editor"
@@ -404,8 +417,8 @@ export function EditorWorkspace(props: Props) {
         style={{
           flex: 1,
           paddingTop: 28,
-          paddingHorizontal: isSplit ? 12 : (editorWidth() >= 760 ? 28 : 16),
-          maxWidth: isSplit ? "100%" : editorMeasureWidth(),
+          paddingHorizontal: paneHorizontalPadding,
+          maxWidth: paneMaxWidth,
           width: "100%",
           alignSelf: "center",
         }}
@@ -413,9 +426,16 @@ export function EditorWorkspace(props: Props) {
       >
         <Editor
           ref={(ref) => {
-            editor = ref;
-            selectPending = findOpen();
-            attachEditor(ref);
+            if (ref) {
+              mountedEditor = ref;
+              editor = ref;
+              selectPending = findOpen();
+              attachEditor(ref);
+            } else if (mountedEditor) {
+              if (editor === mountedEditor) editor = null;
+              detachEditor(mountedEditor);
+              mountedEditor = null;
+            }
           }}
           testID="document-editor"
           value={props.source}
@@ -457,32 +477,47 @@ export function EditorWorkspace(props: Props) {
           styles={memoEditorStyles()}
         />
       </View>
-      {/* 隐藏探针只在分栏模式挂载且关闭语法高亮：仅用于测量折行后的编辑器内容总高。 */}
-      {isSplit ? (
-        <View
-          style={{ height: 1, opacity: 0, overflow: "hidden", pointerEvents: "none", paddingHorizontal: 12 }}
-          onLayout={({ bounds }) => setHiddenViewHeight(bounds.size.height)}
-        >
-          <Editor
-            ref={attachHiddenEditor}
-            value={props.source}
-            readOnly
-            language="markdown"
-            highlighting={false}
-            softWrap
-            lineNumbers={false}
-            folding={false}
-            indentGuides={false}
-            fontFamily={editorFontFamily()}
-            fontSize={editorFontSize()}
-            lineHeight={editorLineHeight()}
-            scrollBeyondLastLine={false}
-            style={{ flex: 1 }}
-            classes={{ content: "whitespace-nowrap" }}
-            styles={memoEditorStyles()}
-          />
-        </View>
-      ) : null}
+      {/* 隐藏探针在源码与分栏模式挂载并关闭语法高亮：测量折行后的编辑器内容总高以恢复与同步滚动。 */}
+      <View
+        style={{
+          height: 1,
+          opacity: 0,
+          overflow: "hidden",
+          pointerEvents: "none",
+          paddingHorizontal: paneHorizontalPadding,
+          maxWidth: paneMaxWidth,
+          width: "100%",
+          alignSelf: "center",
+        }}
+        onLayout={({ bounds }) => setHiddenViewHeight(bounds.size.height)}
+      >
+        <Editor
+          ref={(ref) => {
+            if (ref) {
+              mountedHidden = ref;
+              attachHiddenEditor(ref);
+            } else if (mountedHidden) {
+              detachHiddenEditor(mountedHidden);
+              mountedHidden = null;
+            }
+          }}
+          value={props.source}
+          readOnly
+          language="markdown"
+          highlighting={false}
+          softWrap
+          lineNumbers={false}
+          folding={false}
+          indentGuides={false}
+          fontFamily={editorFontFamily()}
+          fontSize={editorFontSize()}
+          lineHeight={editorLineHeight()}
+          scrollBeyondLastLine={false}
+          style={{ flex: 1 }}
+          classes={{ content: "whitespace-nowrap" }}
+          styles={memoEditorStyles()}
+        />
+      </View>
       <If when={findOpen()}>
         <View
           style={{ position: "absolute", top: 10, left: 10, right: 10, zIndex: 10, alignItems: "flex-end", pointerEvents: "box-none" }}
@@ -507,9 +542,11 @@ export function EditorWorkspace(props: Props) {
         </View>
       </If>
     </View>
-  );
+    );
+  };
 
   const previewPane = () => {
+    let mountedPreview: ListRef | null = null;
     return (
       <View
         style={{ flex: 1, backgroundColor: colors().preview }}
@@ -529,7 +566,15 @@ export function EditorWorkspace(props: Props) {
             paddingHorizontal: gutter(),
           }}
           testID="pane-preview"
-          ref={attachPreview}
+          ref={(node) => {
+            if (node) {
+              mountedPreview = node;
+              attachPreview(node);
+            } else if (mountedPreview) {
+              detachPreview(mountedPreview);
+              mountedPreview = null;
+            }
+          }}
           onScroll={handlePreviewScroll}
           onViewableItemsChange={handleVisible}
           style={{ flex: 1, backgroundColor: colors().preview }}
@@ -612,11 +657,33 @@ export function EditorWorkspace(props: Props) {
     refreshPreviewMetrics();
   });
 
+  let trackedDocId: string | undefined;
+  effect(() => {
+    const docId = props.documentId;
+    if (docId === trackedDocId) return;
+    if (trackedDocId !== undefined) {
+      props.onScrollProgress?.(trackedDocId, currentScrollProgress());
+    }
+    trackedDocId = docId;
+    if (docId !== undefined) {
+      restoreDocumentScroll(props.initialScrollProgress ?? 0);
+    }
+  });
+
+  effect(() => {
+    const off = watchScrollProgress((progress) => {
+      if (props.documentId) props.onScrollProgress?.(props.documentId, progress);
+    });
+    cleanup(() => {
+      if (props.documentId) props.onScrollProgress?.(props.documentId, currentScrollProgress());
+      off();
+    });
+  });
+
   // 组件只运行一次：按模式取内容必须是闭包，在 JSX 里调用才会跟随 props.mode 重建
   const body = () => {
     setSyncMode(props.mode);
     if (props.mode === "edit") {
-      attachHiddenEditor(null);
       return <View style={{ flex: 1 }}>{editorPane(false)}</View>;
     }
     if (props.mode === "preview") {
