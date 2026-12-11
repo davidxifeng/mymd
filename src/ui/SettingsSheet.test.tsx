@@ -249,13 +249,8 @@ test("设置：界面语言为下拉框，切到日本語后持久化并即时�
   expect(app.shows("id:locale-zh")).toBe(true);
   expect(app.shows("id:locale-zh-Hant")).toBe(true);
   expect(app.shows("id:locale-ja")).toBe(true);
-  expect(app.shows("id:locale-ko")).toBe(true);
-  expect(app.shows("id:locale-de")).toBe(true);
-  expect(app.shows("id:locale-fr")).toBe(true);
-  expect(app.shows("id:locale-es")).toBe(true);
   expect(app.texts()).toContain("简体中文");
   expect(app.texts()).toContain("繁體中文");
-  expect(app.texts()).toContain("Español");
   await app.press("id:locale-ja");
   await app.waitUntil(() => app.storage()["prefs.locale"] === "ja");
   await app.waitFor("id:locale-options", { state: "gone", timeout: 3000 });

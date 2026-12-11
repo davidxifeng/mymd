@@ -3,13 +3,9 @@ import en from "../../locales/en.json";
 import zh from "../../locales/zh.json";
 import zhHant from "../../locales/zh-Hant.json";
 import ja from "../../locales/ja.json";
-import ko from "../../locales/ko.json";
-import de from "../../locales/de.json";
-import fr from "../../locales/fr.json";
-import es from "../../locales/es.json";
 import { loadSavedLocale } from "./prefs";
 
-export type Locale = "en" | "zh" | "zh-Hant" | "ja" | "ko" | "de" | "fr" | "es";
+export type Locale = "en" | "zh" | "zh-Hant" | "ja";
 /** 语言偏好：跟随系统或固定某种界面语言。 */
 export type LocalePref = "system" | Locale;
 
@@ -18,10 +14,6 @@ const catalogs: Record<Locale, Record<string, string>> = {
   zh,
   "zh-Hant": zhHant,
   ja,
-  ko,
-  de,
-  fr,
-  es,
 };
 
 /** Intl 格式化标签：日期 / 时间按各自地区的书写习惯。 */
@@ -30,10 +22,6 @@ const INTL_TAGS: Record<Locale, string> = {
   zh: "zh-CN",
   "zh-Hant": "zh-TW",
   ja: "ja-JP",
-  ko: "ko-KR",
-  de: "de-DE",
-  fr: "fr-FR",
-  es: "es-ES",
 };
 
 /** 系统 BCP 47 标签 → 界面语言；未覆盖的语言回退英文。 */
@@ -43,7 +31,7 @@ export function resolveLocale(tag: string): Locale {
     return /hant|-tw|-hk|-mo/.test(low) ? "zh-Hant" : "zh";
   }
   const head = low.split("-")[0];
-  if (head === "ja" || head === "ko" || head === "de" || head === "fr" || head === "es") {
+  if (head === "ja") {
     return head;
   }
   return "en";

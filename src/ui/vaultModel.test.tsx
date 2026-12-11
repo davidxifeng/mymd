@@ -148,17 +148,13 @@ test("libraryRows：当前未保存正文替换磁盘命中，保留标题匹配
     .toEqual(["Diary/今天.md"]);
 });
 
-test("formatWhen：八种语言都用各自的「今天」与时间写法", () => {
+test("formatWhen：四种语言都用各自的「今天」与时间写法", () => {
   const now = Date.now();
   const prefixes: [string, string][] = [
     ["en", "Today "],
     ["zh", "今天 "],
     ["zh-Hant", "今天 "],
     ["ja", "今日 "],
-    ["ko", "오늘 "],
-    ["de", "Heute "],
-    ["fr", "Aujourd’hui "],
-    ["es", "Hoy "],
   ];
   for (const [loc, prefix] of prefixes) {
     const out = formatWhen(now, loc as Parameters<typeof formatWhen>[1]);
