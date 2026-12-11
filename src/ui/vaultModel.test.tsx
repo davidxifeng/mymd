@@ -3,11 +3,13 @@ import {
   duplicateNotePath,
   foldersFromEntries,
   formatWhen,
+  isExternalUrl,
   libraryRows,
   normalizeVaultPath,
   noteBelongsToFolder,
   notesInFolder,
   renamedNotePath,
+  resolveVaultLink,
   type FolderNode,
   type NoteItem,
 } from "./vaultModel";
@@ -160,4 +162,22 @@ test("formatWhen：四种语言都用各自的「今天」与时间写法", () =
     const out = formatWhen(now, loc as Parameters<typeof formatWhen>[1]);
     expect({ loc, ok: out.startsWith(prefix) }).toEqual({ loc, ok: true });
   }
+});
+
+test("resolveVaultLink 与 isExternalUrl：区分外链、锚点与库内相对路径", () => {
+  expect(isExternalUrl("https://example.com")).toBe(true);
+  expect(isExternalUrl("mailto:hi@example.com")).toBe(true);
+  expect(isExternalUrl("topics/agent-protocols/mcp/README.md")).toBe(false);
+
+  expect(resolveVaultLink("topics/doc/01.md", "https://example.com")).toBeNull();
+  expect(resolveVaultLink("topics/doc/01.md", "#heading")).toBeNull();
+  expect(resolveVaultLink("topics/doc/01.md", "../agent-protocols/mcp/README.md#intro")).toEqual({
+    path: "topics/agent-protocols/mcp/README.md",
+    hash: "intro",
+  });
+  expect(resolveVaultLink(undefined, "topics/agent-protocols/mcp/README.md")).toEqual({
+    path: "topics/agent-protocols/mcp/README.md",
+    hash: "",
+  });
+  expect(resolveVaultLink("topics/doc/01.md", "../../../outside.md")).toBeNull();
 });

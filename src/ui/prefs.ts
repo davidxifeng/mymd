@@ -119,3 +119,28 @@ export async function loadSavedAppLogo(): Promise<string | null> {
 export async function saveAppLogo(id: string): Promise<void> {
   await writePreference(APP_LOGO_KEY, id);
 }
+
+const EXPANDED_FOLDERS_PREFIX = "vault.expandedFolders:";
+
+function expandedFoldersKey(root: string): string {
+  return `${EXPANDED_FOLDERS_PREFIX}${root.replace(/\/+$/, "") || "/"}`;
+}
+
+/** 读取指定库记住的已展开文件夹列表；未记录时返回空数组（默认全部折叠）。 */
+export async function loadSavedExpandedFolders(root: string): Promise<string[]> {
+  try {
+    const raw = await Storage.getItem(expandedFoldersKey(root));
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((v): v is string => typeof v === "string" && v.length > 0);
+  } catch {
+    return [];
+  }
+}
+
+/** 持久化指定库的已展开文件夹列表。 */
+export async function saveExpandedFolders(root: string, folders: readonly string[]): Promise<void> {
+  const unique = Array.from(new Set(folders.filter((v) => v.length > 0)));
+  await Storage.setItem(expandedFoldersKey(root), JSON.stringify(unique));
+}

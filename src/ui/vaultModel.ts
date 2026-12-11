@@ -43,6 +43,51 @@ export function normalizeVaultPath(path: string): string {
     .replace(/\/+$/g, "");
 }
 
+const EXTERNAL_URL_SCHEME = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
+
+export function isExternalUrl(url: string): boolean {
+  return EXTERNAL_URL_SCHEME.test(url.trim());
+}
+
+/**
+ * 将预览中的相对链接解析为库内路径与可选锚点。
+ * 外链（含 scheme:）、纯 `#anchor` 或越界路径返回 null。
+ */
+export function resolveVaultLink(
+  notePath: string | undefined,
+  rawUrl: string,
+): { path: string; hash: string } | null {
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.startsWith("#") || isExternalUrl(trimmed)) return null;
+  const hashIdx = trimmed.indexOf("#");
+  const hash = hashIdx >= 0 ? trimmed.slice(hashIdx + 1) : "";
+  const withoutHash = hashIdx >= 0 ? trimmed.slice(0, hashIdx) : trimmed;
+  const clean = withoutHash.split("?", 1)[0];
+  if (!clean) return null;
+  let decoded = clean;
+  try {
+    decoded = decodeURIComponent(clean);
+  } catch {
+    // 非法百分号编码按原样处理
+  }
+  const normalized = fastNfc(decoded).replace(/\\/g, "/");
+  const baseParts = normalized.startsWith("/")
+    ? []
+    : (notePath ? normalizeVaultPath(notePath) : "").split("/").slice(0, -1).filter(Boolean);
+  const parts = [...baseParts];
+  for (const seg of normalized.split("/")) {
+    if (!seg || seg === ".") continue;
+    if (seg === "..") {
+      if (parts.length === 0) return null;
+      parts.pop();
+    } else {
+      parts.push(seg);
+    }
+  }
+  if (parts.length === 0) return null;
+  return { path: parts.join("/"), hash };
+}
+
 /** 笔记是否属于所选文件夹（根目录 `""` 表示整库）。 */
 export function noteBelongsToFolder(notePath: string, folderId: string): boolean {
   const note = normalizeVaultPath(notePath);

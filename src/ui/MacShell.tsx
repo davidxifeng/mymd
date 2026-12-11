@@ -1,5 +1,5 @@
 import { uiTextSize, uiLineHeight } from "./typography";
-import { Clipboard, Text, View, cleanup, effect, keymap, openUrl, signal } from "nsh";
+import { Clipboard, Text, View, cleanup, computed, effect, keymap, openUrl, signal } from "nsh";
 import { AlertDialog, Button, Dialog, Input, ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { Menu, currentWindow } from "nsh/desktop";
 import { StoatMeta, Vault, VaultDialog, type VaultEntryDto } from "stoatmd/native";
@@ -11,7 +11,7 @@ import { findShortcuts, type FindAction, type FindRequest } from "./findShortcut
 import { Icon } from "./Icon";
 import { librarySearch } from "./librarySearch";
 import { locale, t } from "./i18n";
-import { loadSavedRoot, saveRoot } from "./prefs";
+import { loadSavedExpandedFolders, loadSavedRoot, saveExpandedFolders, saveRoot } from "./prefs";
 import { scrollEditorToLine, scrollPreviewToIndex } from "./scrollSync";
 import type { SettingsTab } from "./SettingsSheet";
 import { createSettingsWindow } from "./settingsWindow";
@@ -30,6 +30,7 @@ import {
   notesInFolder,
   readNote,
   renamedNotePath,
+  resolveVaultLink,
   titleFromName,
   vaultNameFromRoot,
   type FolderNode,
@@ -67,7 +68,13 @@ export function MacShell() {
   const selectedNoteId = signal("");
   const query = signal("");
   const search = librarySearch(vault, query, notes);
-  const collapsed = signal<string[]>([]);
+  const expandedFolders = signal<string[]>([]);
+  const collapsed = computed(() => {
+    const openSet = new Set(expandedFolders().map(normalizeVaultPath));
+    return folders()
+      .map((f) => normalizeVaultPath(f.id))
+      .filter((id) => id.length > 0 && !openSet.has(id));
+  });
   const opened = signal<OpenedNote | null>(null);
   /** 打开笔记时的正文，作为 Editor 的 value；键入期间不再回灌。 */
   const draft = signal("");
@@ -122,7 +129,7 @@ export function MacShell() {
     return i <= 0 ? "" : p.slice(0, i);
   };
 
-  /** 打开/新建笔记后展开它的所有上级文件夹。 */
+  /** 打开/新建笔记后展开它的所有上级文件夹并记住状态。 */
   const expandAncestors = (path: string) => {
     const chain: string[] = [];
     let dir = parentOf(path);
@@ -131,15 +138,32 @@ export function MacShell() {
       dir = parentOf(dir);
     }
     if (chain.length === 0) return;
-    collapsed.update((ids) => ids.filter((id) => !chain.includes(id)));
+    let changed = false;
+    expandedFolders.update((ids) => {
+      const next = new Set(ids.map(normalizeVaultPath));
+      for (const id of chain) {
+        if (!next.has(id)) {
+          next.add(id);
+          changed = true;
+        }
+      }
+      return changed ? Array.from(next) : ids;
+    });
+    const root = vaultRoot();
+    if (changed && root) void saveExpandedFolders(root, expandedFolders());
   };
 
   const toggleFolder = (id: string) => {
     const next = normalizeVaultPath(id);
     if (!next) return;
-    collapsed.update((ids) =>
-      ids.includes(next) ? ids.filter((v) => v !== next) : [...ids, next],
-    );
+    expandedFolders.update((ids) => {
+      const normalized = ids.map(normalizeVaultPath);
+      return normalized.includes(next)
+        ? normalized.filter((v) => v !== next)
+        : [...normalized, next];
+    });
+    const root = vaultRoot();
+    if (root) void saveExpandedFolders(root, expandedFolders());
   };
 
   const refreshTree = (v: Vault, keepFolder?: string) => {
@@ -200,13 +224,13 @@ export function MacShell() {
       return;
     }
     if (nextNotes[0]) {
-      void openNote(v, nextNotes[0].id);
+      void openNote(v, nextNotes[0].id, false, false);
       return;
     }
     clearEditor();
   };
 
-  const openNote = async (v: Vault, path: string, skipFlush = false) => {
+  const openNote = async (v: Vault, path: string, skipFlush = false, reveal = true) => {
     const gen = ++openGen;
     // 冲突时选「重新加载」即丢弃本地改动：跳过 flush，也避免等外层 doSave 持有的 saving 造成死锁
     if (!skipFlush) await flushSave();
@@ -222,7 +246,7 @@ export function MacShell() {
       previewDraft.set(note.content);
       selectedNoteId.set(note.path);
       folderId.set(parentOf(note.path));
-      expandAncestors(note.path);
+      if (reveal) expandAncestors(note.path);
       status.set("");
     } catch (err) {
       if (gen !== openGen) return;
@@ -281,7 +305,7 @@ export function MacShell() {
       win.set({ title: `StoatMD — ${vaultNameFromRoot(v.root)}` });
       folderId.set("");
       selectedNoteId.set("");
-      collapsed.set([]);
+      expandedFolders.set(await loadSavedExpandedFolders(v.root));
       query.set("");
       opened.set(null);
       inspectorOpen.set(false);
@@ -591,7 +615,7 @@ export function MacShell() {
           }
         }
       } else if (action === "reload") {
-        await openNote(v, path, true);
+        await openNote(v, path, true, false);
         setStatus(t("vault.reloaded"), true);
       }
     } finally {
@@ -733,7 +757,7 @@ export function MacShell() {
         if (cur.dirty) {
           void handleConflict(v, cur.path);
         } else {
-          void openNote(v, cur.path).then(() => {
+          void openNote(v, cur.path, false, false).then(() => {
             setStatus(t("vault.reloaded"), true);
           });
         }
@@ -970,6 +994,21 @@ export function MacShell() {
                     searchEnabled={searchEnabled()}
                     onRevealEditor={() => changeMode("split")}
                     onVisibleBlock={(index) => visibleBlock.set(index)}
+                    onOpenLink={(href) => {
+                      const v = vault();
+                      if (!v) return;
+                      const rel = resolveVaultLink(opened()?.path, href);
+                      const fromRoot = resolveVaultLink(undefined, href);
+                      const allNotes = notes();
+                      const target =
+                        (rel && allNotes.find((n) => n.id === normalizeVaultPath(rel.path))) ??
+                        (fromRoot && allNotes.find((n) => n.id === normalizeVaultPath(fromRoot.path)));
+                      if (target) {
+                        void openNote(v, target.id);
+                      } else if (rel) {
+                        void openNote(v, rel.path);
+                      }
+                    }}
                   />
                 </If>
                 <If when={!opened()}>

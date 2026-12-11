@@ -28,3 +28,33 @@ test("⌘, 通过原生桥打开设置，主窗口继续可用", async () => {
   expect(app.shows("id:settings-window")).toBe(false);
   expect(app.shows("text:打开文件夹…")).toBe(true);
 });
+
+test("文件树默认全部折叠，展开/折叠状态按库持久化并在重启后恢复", async () => {
+  const opts = {
+    platform: "macos" as const,
+    width: 1280,
+    height: 800,
+    locale: "zh-CN",
+  };
+  const app = await open("./App.tsx", { ...opts, storage: { "vault.root": "docs" } });
+  await app.waitUntil(() => app.shows("id:sidebar-row-product") && app.shows("id:sidebar-row-ui-v2"));
+  expect(app.shows("id:sidebar-row-product/PRODUCT.md")).toBe(false);
+  expect(app.shows("id:sidebar-row-ui-v2/README.md")).toBe(false);
+
+  await app.press("id:sidebar-row-product");
+  await app.waitUntil(() => app.shows("id:sidebar-row-product/PRODUCT.md"));
+  expect(app.shows("id:sidebar-row-ui-v2/README.md")).toBe(false);
+
+  const again = await open("./App.tsx", { ...opts, storage: app.storage() });
+  await again.waitUntil(() => again.shows("id:sidebar-row-product") && again.shows("id:sidebar-row-ui-v2"));
+  expect(again.shows("id:sidebar-row-product/PRODUCT.md")).toBe(true);
+  expect(again.shows("id:sidebar-row-ui-v2/README.md")).toBe(false);
+
+  await again.press("id:sidebar-row-product");
+  await again.waitUntil(() => !again.shows("id:sidebar-row-product/PRODUCT.md"));
+
+  const third = await open("./App.tsx", { ...opts, storage: again.storage() });
+  await third.waitUntil(() => third.shows("id:sidebar-row-product") && third.shows("id:sidebar-row-ui-v2"));
+  expect(third.shows("id:sidebar-row-product/PRODUCT.md")).toBe(false);
+  expect(third.shows("id:sidebar-row-ui-v2/README.md")).toBe(false);
+});

@@ -1,4 +1,4 @@
-import { List, View, batch, cleanup, computed, effect, keymap, signal, type InputRef } from "nsh";
+import { List, View, batch, cleanup, computed, effect, keymap, openUrl, signal, type InputRef } from "nsh";
 import { Editor, ResizablePanel, ResizablePanelGroup, TextView, type EditorDecoration, type EditorRef, type EditorSearchResult, type TextViewStyles } from "nsh/base";
 import { Vault } from "stoatmd/native";
 import { FindBar } from "./FindBar";
@@ -19,6 +19,7 @@ import {
   mimeTypeForImagePath,
   rewriteBlockImages,
 } from "./previewImages";
+import { isExternalUrl } from "./vaultModel";
 import { colors, themePreset, type ThemePalette, type ThemePreset } from "./theme";
 import { editorFontSize, editorLineHeight, editorFontFamily, fontSize, lineHeightPx, documentFontFamily, systemFonts } from "./typography";
 import { readerWidth } from "./readerWidth";
@@ -50,6 +51,7 @@ type Props = {
   vaultRoot?: string;
   findRequest?: FindRequest;
   searchEnabled?: boolean;
+  onOpenLink?: (href: string) => void;
   onRevealEditor: () => void;
   /** 阅读模式视口顶部块（目录滚动高亮用）。 */
   onVisibleBlock?: (index: number) => void;
@@ -349,10 +351,18 @@ export function EditorWorkspace(props: Props) {
     if (Number.isFinite(top)) props.onVisibleBlock?.(top);
   };
 
-  /** 外链由 TextView 的 `links="open"` 交给系统；预览里的锚点自己滚动到对应块。 */
+  /** 锚点内跳、外链交给系统、库内相对链接交给宿主打开对应笔记。 */
   const followPreviewLink = (url: string) => {
     const index = resolveAnchor(previewAnchors(), url);
-    if (index !== undefined) scrollPreviewToIndex(index);
+    if (index !== undefined) {
+      scrollPreviewToIndex(index);
+      return;
+    }
+    if (isExternalUrl(url)) {
+      void openUrl(url);
+      return;
+    }
+    props.onOpenLink?.(url);
   };
 
   // 语法装饰按（正文, 主题, 配色模式）记忆，切换配色时即时刷新。
@@ -542,7 +552,7 @@ export function EditorWorkspace(props: Props) {
                 <TextView
                   document={{ blocks: [displayBlock(block(), renderMode())] }}
                   selectable
-                  links="open"
+                  links="report"
                   codeBlockActions={[{ id: "copy", label: t("preview.copyCode") }]}
                   onLinkPress={(event) => followPreviewLink(event.url)}
                   styles={memoPreviewStyles()}
