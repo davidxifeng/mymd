@@ -137,20 +137,6 @@ test("设置：20 套主题可选并持久化", async () => {
   expect(app.storage()["prefs.theme"]).toBe("silver-point-dark");
 });
 
-test("同步：未连接展示两家网盘；缺客户端凭据时明确提示且不进入授权", async () => {
-  const app = await open("./SettingsSheet.harness.tsx", desktop);
-  await app.press("id:settings-tab-sync");
-  expect(app.shows("id:storage-current-local")).toBe(true);
-
-  expect(app.shows("id:storage-location-google")).toBe(true);
-  expect(app.shows("id:storage-location-dropbox")).toBe(true);
-  expect(app.texts()).toContain("Google Drive");
-
-  await app.press("id:storage-location-google");
-  await app.waitUntil(() => app.shows("id:sync-local-error"));
-  expect(app.shows("id:storage-current-local")).toBe(true);
-  expect(app.shows("id:sync-auth-cancel")).toBe(false);
-});
 
 test("设置：字体下拉可选默认系统字体并持久化，语言切换即时生效", async () => {
   const app = await open("./SettingsSheet.harness.tsx", {
@@ -313,12 +299,3 @@ test("设置：启动时恢复上次选择的应用图标", async () => {
   expect(app.texts()).toContain("敏捷剪影");
 });
 
-
-test("存储：桌面版云盘免费，旧的付费标记不再拦截", async () => {
-  const app = await open("./SettingsSheet.harness.tsx", { ...desktop, storage: { "test.locked": "true" } });
-  await app.press("id:settings-tab-sync");
-  await app.press("id:storage-location-dropbox");
-  expect(app.shows("id:sync-paywall")).toBe(false);
-  expect(app.shows("id:storage-current-local")).toBe(true);
-  expect(app.texts().some(text => text.includes("Pro"))).toBe(false);
-});

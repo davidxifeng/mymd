@@ -1,6 +1,4 @@
 import { Text, View, mount, signal } from "nsh";
-import type { SyncPhase } from "../sync/runtime";
-import type { SyncErrorKind } from "../sync/provider";
 import { Sidebar } from "./Sidebar";
 import { librarySearch } from "./librarySearch";
 import type { FolderNode, NoteItem } from "./vaultModel";
@@ -30,13 +28,9 @@ function Harness() {
   }), query, notes);
   const selected = signal("");
   const folder = signal("");
-  const syncOpen = signal(false);
   const newNote = signal(false);
   const vaultOpen = signal(false);
   const menuNote = signal("");
-  const phase = signal<SyncPhase>("off");
-  const syncErr = signal<{ kind: SyncErrorKind; message: string } | null>(null);
-  const conflicts = signal(0);
   return (
     <View style={{ flex: 1, flexDirection: "column" }}>
       <View style={{ height: 420, width: 260 }}>
@@ -61,54 +55,17 @@ function Harness() {
           onNoteMenu={(id) => menuNote.set(id)}
           onOpenVault={() => vaultOpen.set(true)}
           onNewNote={() => newNote.set(true)}
-          onSync={() => syncOpen.set(true)}
           vaultRoot="/notes/我的库"
-          syncPhase={phase()}
-          syncError={syncErr()}
-          syncConflictCount={conflicts()}
         />
       </View>
       <View role="button" testID="feed" onPress={() => notes.set(LATER)}>
         <Text>feed</Text>
       </View>
-      <View role="button" testID="phase-synced" onPress={() => phase.set("synced")}>
-        <Text>synced</Text>
-      </View>
-      <View
-        role="button"
-        testID="phase-conflict"
-        onPress={() => {
-          phase.set("conflict");
-          conflicts.set(2);
-        }}
-      >
-        <Text>conflict</Text>
-      </View>
-      <View role="button" testID="phase-offline" onPress={() => phase.set("offline")}>
-        <Text>offline</Text>
-      </View>
       <Text testID="selected-value">{selected()}</Text>
       <Text testID="folder-value">{folder()}</Text>
-      <Text testID="sync-value">{syncOpen() ? "sync-open" : "sync-closed"}</Text>
       <Text testID="new-value">{newNote() ? "new-open" : "new-closed"}</Text>
       <Text testID="vault-value">{vaultOpen() ? "vault-open" : "vault-closed"}</Text>
       <Text testID="menu-value">{menuNote()}</Text>
-      <View style={{ flexDirection: "row", gap: 8, height: 18, flexShrink: 0 }}>
-        <View
-          role="button"
-          testID="err-network"
-          onPress={() => { phase.set("offline"); syncErr.set({ kind: "network", message: "HTTP 503" }); }}
-        >
-          <Text>err-network</Text>
-        </View>
-        <View
-          role="button"
-          testID="err-auth"
-          onPress={() => { phase.set("error"); syncErr.set({ kind: "auth", message: "HTTP 401" }); }}
-        >
-          <Text>err-auth</Text>
-        </View>
-      </View>
     </View>
   );
 }

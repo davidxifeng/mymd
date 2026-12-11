@@ -12,7 +12,7 @@ name: Desktop · Retry jobs that never started
 
 on:
   workflow_run:
-    workflows: ["Desktop · macOS, Windows & Linux"]
+    workflows: ["Desktop · macOS"]
     types: [completed]
 
 permissions:

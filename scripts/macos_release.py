@@ -9,15 +9,13 @@ Connect API key configured for the asc CLI.
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import plistlib
 import subprocess
 import sys
 import tempfile
 import time
-
-from ios import build_environment
-
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -148,18 +146,9 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     config = json.loads((ROOT / "nsh.json").read_text(encoding="utf-8"))
     name = config["name"]
-    env = build_environment()
-    # 公开安装包必须自带云盘凭据：下载者没有开发机的 sync.json。
-    missing = [key for key in ("STOATMD_GOOGLE_CLIENT_ID", "STOATMD_GOOGLE_CLIENT_SECRET")
-               if not env.get(key)]
-    if missing:
-        raise SystemExit("Configure these before packaging: " + ", ".join(missing)
-                         + " (set them in the environment or the StoatMD sync.json)")
-    # 桌面版云盘同步免费，不再生成付费墙所需的运行时开关。
-    env.setdefault("STOATMD_PURCHASE_REQUIRED", "false")
+    env = os.environ.copy()
     # 供应用内更新检查使用；CI 的 tag 版本可能不同于 Cargo.toml。
     env["STOATMD_APP_VERSION"] = args.version or config["version"]
-
     # 不带 --icon 时 nsh 不会生成 .icns，Finder / DMG 里就是空白默认图标；
     # 运行时 appLogo 只改 Dock 图标，改不了文件图标。
     icon = ROOT / "assets/app-logos/thread.png"

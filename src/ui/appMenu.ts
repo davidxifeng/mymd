@@ -17,7 +17,6 @@ import type { ViewMode } from "./Toolbar";
 
 /** Live state the menu reflects; rebuilt whenever one of these changes. */
 export type AppMenuState = {
-  mac: boolean;
   mode: ViewMode;
   sidebarVisible: boolean;
   inspectorOpen: boolean;
@@ -25,8 +24,6 @@ export type AppMenuState = {
   theme: ThemeId;
   readerWidth: ReaderWidth;
   renderMode: RenderMode;
-  /** Sync Now: a connection exists and no sync run is in flight. */
-  syncEnabled: boolean;
   searchEnabled: boolean;
   findKeys: { open: string; next: string; previous: string };
 };
@@ -36,7 +33,6 @@ export type AppMenuHandlers = {
   checkUpdates: () => void;
   openFolder: () => void;
   newNote: () => void;
-  syncNow: () => void;
   toggleSidebar: () => void;
   toggleInspector: () => void;
   setMode: (mode: ViewMode) => void;
@@ -49,8 +45,7 @@ const zoom = (delta: number) => {
 };
 
 /** macOS 常规应用菜单；checked/disabled 来自调用方读取的实时信号。 */
-export function appMenu(state: AppMenuState, handlers: AppMenuHandlers): (MenuItem | false)[] {
-  const mac = state.mac;
+export function appMenu(state: AppMenuState, handlers: AppMenuHandlers): MenuItem[] {
   const settingsItem = {
     label: t("menu.settings"),
     shortcut: "mod+,",
@@ -70,7 +65,7 @@ export function appMenu(state: AppMenuState, handlers: AppMenuHandlers): (MenuIt
     }));
 
   return [
-    mac && {
+    {
       label: "StoatMD",
       submenu: [
         { role: "about" },
@@ -91,16 +86,7 @@ export function appMenu(state: AppMenuState, handlers: AppMenuHandlers): (MenuIt
         { label: t("vault.open"), shortcut: "mod+o", onSelect: handlers.openFolder },
         { label: t("note.new"), shortcut: "mod+n", onSelect: handlers.newNote },
         { type: "separator" },
-        {
-          label: t("sync.syncNow"),
-          disabled: !state.syncEnabled,
-          onSelect: handlers.syncNow,
-        },
-        { type: "separator" },
-        mac && { role: "close" },
-        !mac && settingsItem,
-        !mac && { type: "separator" },
-        !mac && { role: "quit", label: t("menu.quit") },
+        { role: "close" },
       ],
     },
     {
@@ -195,7 +181,7 @@ export function appMenu(state: AppMenuState, handlers: AppMenuHandlers): (MenuIt
         { role: "toggleFullScreen" },
       ],
     },
-    mac && {
+    {
       label: t("menu.window"),
       submenu: [{ role: "minimize" }, { role: "zoom" }],
     },

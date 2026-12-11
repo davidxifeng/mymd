@@ -1,4 +1,4 @@
-import { platform, signal } from "nsh";
+import { signal } from "nsh";
 import { SystemFonts } from "stoatmd/native";
 import {
   loadSavedFontFamily,
@@ -87,16 +87,12 @@ export function documentFontFamily(): string | undefined {
 
 /** 设置里「默认」字体显示的名字：跟随平台系统字体。 */
 export function systemFontLabel(): string {
-  if (platform.os === "macos" || platform.os === "ios") return "SF Pro";
-  if (platform.os === "windows") return "Segoe UI";
-  return "System";
+  return "SF Pro";
 }
 
-/** Editor 默认用系统等宽之外的无衬线正文；`undefined` 时宿主回落到等宽字体。 */
-function systemEditorFont(): string | undefined {
-  if (platform.os === "macos" || platform.os === "ios") return ".AppleSystemUIFont";
-  if (platform.os === "windows") return "Segoe UI";
-  return undefined;
+/** Editor 默认用系统等宽之外的无衬线正文。 */
+function systemEditorFont(): string {
+  return ".AppleSystemUIFont";
 }
 
 /** 源码编辑区的字体：用户选定优先，否则用系统正文字体（宿主默认是等宽）。 */

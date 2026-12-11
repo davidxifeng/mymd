@@ -1,6 +1,5 @@
 import { host, Storage, signal } from "nsh";
 import { Vault } from "stoatmd/native";
-import { syncRuntime } from "../sync/runtime";
 
 export type ReaderWidth = "comfortable" | "full";
 export const READER_CONFIG_PATH = ".stoatmd.json";
@@ -87,5 +86,4 @@ async function writeSyncedReaderWidth(root: string, width: ReaderWidth): Promise
   } catch {
     vault.createBytes(READER_CONFIG_PATH, next);
   }
-  await syncRuntime.pushPaths([READER_CONFIG_PATH], true);
 }

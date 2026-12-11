@@ -1,7 +1,5 @@
 import { expect, open, test } from "nsh/test";
-import { themePreset, colors, statusColor } from "./theme";
-import { sidebarSyncDot, sidebarSyncLabel } from "./Sidebar";
-import { syncErrorKey } from "../sync/errorText";
+import { themePreset } from "./theme";
 import { t } from "./i18n";
 
 const options = { width: 800, height: 600, locale: "zh-CN", platform: "macos" as const };
@@ -131,52 +129,11 @@ test("文件树：正文命中补齐标题搜索遗漏，搜索完成后可打�
   expect(app.texts()).toContain("Projects/Stoat/计划.md");
 });
 
-test("文件树：新建按钮与底部同步入口可用", async () => {
+test("文件树：新建按钮与底部笔记计数可用", async () => {
   const app = await open("./Sidebar.harness.tsx", options);
   await app.press("id:sidebar-new");
   expect(app.texts()).toContain("new-open");
-
-  expect(app.shows("text:未开启同步")).toBe(true);
-  await app.press("id:sidebar-sync");
-  expect(app.texts()).toContain("sync-open");
-});
-
-test("文件树：同步状态随阶段变化（已同步 / 冲突 / 离线）", async () => {
-  const app = await open("./Sidebar.harness.tsx", options);
-  await app.press("id:phase-synced");
-  expect(app.texts()).toContain("已同步");
-  await app.press("id:phase-conflict");
-  expect(app.texts()).toContain("2 冲突");
-  await app.press("id:phase-offline");
-  expect(app.texts()).toContain("离线 · 仅本机");
-});
-
-test("同步错误：网络错误显示离线文案，授权错误显示同步错误", async () => {
-  const app = await open("./Sidebar.harness.tsx", options);
-  await app.press("id:err-network");
-  expect(app.texts()).toContain("离线 · 仅本机");
-  await app.press("id:err-auth");
-  expect(app.texts()).toContain("同步出错");
-});
-
-test("同步行：网络错误给灰点与离线文案，授权错误给红点与可读原因", () => {
-  const network = { kind: "network" as const, message: "HTTP 503" };
-  expect(sidebarSyncLabel("offline", network, 0)).toBe("Offline · local only");
-  expect(sidebarSyncDot("offline", network)).toBe(colors().ink3);
-  expect(t(syncErrorKey(network))).toContain("Cloud storage");
-  const auth = { kind: "auth" as const, message: "HTTP 401" };
-  expect(sidebarSyncLabel("error", auth, 0)).toBe("Sync error");
-  expect(sidebarSyncDot("error", auth)).toBe(statusColor("danger"));
-
-  // 上一轮留下的错误不能盖住进行中的同步与冲突。
-  expect(sidebarSyncLabel("syncing", auth, 0)).toBe("Syncing");
-  expect(sidebarSyncDot("syncing", auth)).toBe(colors().accent);
-  expect(sidebarSyncLabel("conflict", network, 2)).toBe(t("sync.conflictsCount", { n: 2 }));
-});
-
-test("同步行：有跳过的云端项时显示数量，不显示错误", () => {
-  expect(sidebarSyncLabel("synced", null, 0, 2)).toBe("2 skipped");
-  expect(sidebarSyncDot("synced", null)).toBe(statusColor("ok"));
-  expect(sidebarSyncLabel("syncing", null, 0, 2)).toBe("Syncing");
-  expect(sidebarSyncLabel("synced", null, 0, 0)).toBe("Synced");
+  expect(app.shows("id:sidebar-count")).toBe(true);
+  await app.press("id:feed");
+  expect(app.texts()).toContain("3 篇笔记");
 });

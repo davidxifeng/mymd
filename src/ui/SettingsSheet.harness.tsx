@@ -1,6 +1,5 @@
-import { Storage, Text, View, host, mount, setColorScheme, signal } from "nsh";
+import { Text, View, host, mount, setColorScheme, signal } from "nsh";
 import { Button } from "nsh/base";
-import { fixSyncConfigForTest } from "../sync/config";
 import { appLogo, restoreAppLogo } from "./appLogo";
 import { SettingsSheet, type SettingsTab } from "./SettingsSheet";
 import { loadSystemFonts, restoreTypography } from "./typography";
@@ -29,32 +28,17 @@ function Harness() {
         tab={tab()}
         onTab={(t) => tab.set(t)}
         onClose={() => open.set(false)}
-        vaultRoot="/tmp/stoatmd-test-vault"
-        onOpenVault={() => {}}
-        onSyncNow={() => {}}
-        onManageConflicts={() => {}}
       />
     </View>
   );
 }
 
-const testConfig = {
-  googleClientId: "",
-  googleClientSecret: "",
-  dropboxAppKey: "",
-  dropboxAppSecret: "",
-  dropboxRedirectPort: 0,
-  purchaseRequired: false,
-  configPath: "/tmp/stoatmd-test-sync.json",
-};
 loadSystemFonts();
 void Promise.all([
   restoreTypography(),
   restoreRenderMode(),
   restoreReaderWidth(),
   restoreAppLogo(),
-]).then(async () => {
-  testConfig.purchaseRequired = await Storage.getItem("test.locked") === "true";
-  fixSyncConfigForTest(testConfig);
+]).then(() => {
   mount(Harness);
 });

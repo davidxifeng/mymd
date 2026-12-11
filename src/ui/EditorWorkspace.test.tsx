@@ -114,37 +114,35 @@ test("EditorWorkspace：编辑器接收 macOS 复制、剪切、粘贴和全选�
   expect(app.texts()).toContain("1 of 1");
 });
 
-for (const platform of ["macos", "windows", "linux"] as const) {
-  test(`EditorWorkspace：${platform} 文件内搜索、跳转、关闭及恢复焦点`, async () => {
-    const app = await open("./EditorWorkspace.harness.tsx", {
-      width: 1000, height: 700, platform, host: { params: { locale: "en" } },
-    });
-    await app.keyboard.press(platform === "macos" ? "cmd+f" : "ctrl+f");
-    expect(app.shows("id:document-find")).toBe(true);
-    await app.type("id:document-find-input", "hi");
-    expect(app.texts()).toContain("1 of 3");
-    await app.keyboard.press("enter");
-    expect(app.texts()).toContain("2 of 3");
-    await app.keyboard.press("shift+enter");
-    expect(app.texts()).toContain("1 of 3");
-    await app.keyboard.press(platform === "macos" ? "cmd+shift+g" : "shift+f3");
-    expect(app.texts()).toContain("3 of 3");
-    await app.keyboard.press(platform === "macos" ? "cmd+g" : "f3");
-    expect(app.texts()).toContain("1 of 3");
-    await app.press("id:document-find-next");
-    expect(app.texts()).toContain("2 of 3");
-    await app.keyboard.press("escape");
-    expect(app.shows("id:document-find")).toBe(false);
-    await app.keyboard.press("mod+c");
-    expect(app.clipboard()).toBe("hi");
-    await app.keyboard.press(platform === "macos" ? "cmd+f" : "ctrl+f");
-    expect(app.value("id:document-find-input")).toBe("hi");
-    await app.keyboard.press(platform === "macos" ? "cmd+f" : "ctrl+f");
-    expect(app.value("id:document-find-input")).toBe("hi");
-    await clearFind(app);
-    expect(app.value("id:document-find-input")).toBe("");
+test("EditorWorkspace：macos 文件内搜索、跳转、关闭及恢复焦点", async () => {
+  const app = await open("./EditorWorkspace.harness.tsx", {
+    width: 1000, height: 700, platform: "macos", host: { params: { locale: "en" } },
   });
-}
+  await app.keyboard.press("cmd+f");
+  expect(app.shows("id:document-find")).toBe(true);
+  await app.type("id:document-find-input", "hi");
+  expect(app.texts()).toContain("1 of 3");
+  await app.keyboard.press("enter");
+  expect(app.texts()).toContain("2 of 3");
+  await app.keyboard.press("shift+enter");
+  expect(app.texts()).toContain("1 of 3");
+  await app.keyboard.press("cmd+shift+g");
+  expect(app.texts()).toContain("3 of 3");
+  await app.keyboard.press("cmd+g");
+  expect(app.texts()).toContain("1 of 3");
+  await app.press("id:document-find-next");
+  expect(app.texts()).toContain("2 of 3");
+  await app.keyboard.press("escape");
+  expect(app.shows("id:document-find")).toBe(false);
+  await app.keyboard.press("mod+c");
+  expect(app.clipboard()).toBe("hi");
+  await app.keyboard.press("cmd+f");
+  expect(app.value("id:document-find-input")).toBe("hi");
+  await app.keyboard.press("cmd+f");
+  expect(app.value("id:document-find-input")).toBe("hi");
+  await clearFind(app);
+  expect(app.value("id:document-find-input")).toBe("");
+});
 
 test("EditorWorkspace：搜索覆盖预览模式、Unicode、字面量、空结果与换文", async () => {
   const app = await open("./EditorWorkspace.harness.tsx", {

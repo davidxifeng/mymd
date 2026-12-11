@@ -14,9 +14,7 @@ nsh-core = "=0.9.0"
 stoatmd-core = { path = "crates/stoatmd-core" }
 notify = "7"
 serde_json = "1"
-dirs = "6"
 
-[target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
 rfd = "0.15"
 
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -44,12 +42,3 @@ objc2-foundation = { version = "0.3.2", features = [
     "NSURL",
 ] }
 
-[target.'cfg(target_os = "ios")'.dependencies]
-objc2 = "0.6"
-objc2-foundation = { version = "0.3.2", features = ["NSArray", "NSString", "NSURL", "NSObject"] }
-objc2-ui-kit = { version = "0.3.2", features = ["UIApplication", "UIViewController", "UIPresentationController"] }
-dispatch2 = "0.3"
-futures-channel = "0.3"
-block2 = "0.6"
-security-framework = "3"
-tempfile = "3"

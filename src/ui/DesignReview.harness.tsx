@@ -175,10 +175,7 @@ function Harness() {
             onToggleFolder={() => {}}
             onOpenVault={() => {}}
             onNewNote={() => {}}
-            onSync={() => {}}
             vaultRoot="/notes/Field Journal"
-            syncPhase="synced"
-            syncConflictCount={0}
           />
           </View>
         ) : null}
@@ -201,7 +198,7 @@ function Harness() {
               {empty ? (
                 <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 10 }}>
                   <Icon name="file-text" color={colors().ink3} size={28} />
-                  <Text style={{ fontSize: uiTextSize(13), color: colors().ink2 }}>{t("mobile.selectNote")}</Text>
+                  <Text style={{ fontSize: uiTextSize(13), color: colors().ink2 }}>{t("note.select")}</Text>
                 </View>
               ) : (
                 <EditorWorkspace

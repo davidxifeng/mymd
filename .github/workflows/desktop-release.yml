@@ -1,19 +1,11 @@
-# Build desktop packages on their native GitHub-hosted runners.
+# Build macOS packages on GitHub-hosted runners.
 # Tagged builds are attached to the matching GitHub Release; manual runs only
 # produce downloadable workflow artifacts for verification.
 #
-# On tags the macOS job also signs with the Developer ID certificate and
+# On tags the macOS job signs with the Developer ID certificate and
 # notarizes through App Store Connect, so the release ships a notarized DMG.
-# The repository is public, so the self-hosted Apple CI runner is not used (its
-# runner group rejects public repositories); keep signing credentials in
-# repository secrets instead. Pull requests never receive those secrets and
-# only produce an ad-hoc signed ZIP.
-#
-# Hosted macOS arm64 runners sometimes never hand out a machine: run 41861167240
-# was cancelled after 15 minutes with "The job was not acquired by Runner of
-# type hosted", turning a green pull request red. desktop-release-retry.yml
-# re-runs jobs like that; builds that actually started are left to a human.
-name: Desktop · macOS, Windows & Linux
+# Pull requests never receive signing secrets and only produce an ad-hoc signed ZIP.
+name: Desktop · macOS
 
 on:
   pull_request:
@@ -21,9 +13,7 @@ on:
       - "App.tsx"
       - "assets/**"
       - "crates/**"
-      - "scripts/desktop_release.py"
       - "scripts/macos_release.py"
-      - "scripts/ios.py"
       - "src/**"
       - "Cargo.toml"
       - "Cargo.lock"
@@ -51,19 +41,9 @@ concurrency:
 
 jobs:
   build:
-    name: Build ${{ matrix.target }}
-    runs-on: ${{ matrix.os }}
+    name: Build macOS
+    runs-on: macos-15
     timeout-minutes: 120
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: macos-15
-            target: macos
-          - os: windows-latest
-            target: windows
-          - os: ubuntu-24.04
-            target: linux
     steps:
       - uses: actions/checkout@v4
         with:
@@ -104,32 +84,14 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
-      - name: Install Linux build dependencies
-        if: matrix.target == 'linux'
-        run: |
-          sudo apt-get update
-          # nsh 0.5 Linux 后端：GTK 4 + WebKitGTK 6 之外还需要 GStreamer 核心与
-          # base 插件的开发头（音频解码/混音），缺少时 gstreamer-sys 构建失败。
-          sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev \
-            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev clang
-
-      - name: Install nsh on macOS / Linux
-        if: matrix.target != 'windows'
+      - name: Install nsh on macOS
         shell: bash
         run: |
           curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=v0.9.0 sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      - name: Install nsh on Windows
-        if: matrix.target == 'windows'
-        shell: pwsh
-        run: |
-          $env:NSH_VERSION = "v0.9.0"
-          irm https://nsh.dev/install.ps1 | iex
-          "$env:LOCALAPPDATA\nsh\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-
       - name: Install asc for notarization
-        if: matrix.target == 'macos' && github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request'
         shell: bash
         run: |
           set -euo pipefail
@@ -137,7 +99,7 @@ jobs:
           asc --version
 
       - name: Import Developer ID certificate
-        if: matrix.target == 'macos' && github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request'
         shell: bash
         env:
           CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
@@ -171,12 +133,9 @@ jobs:
           echo "MACOS_SIGNING_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
           echo "Signing identity: $IDENTITY"
 
-      - name: Package desktop app
+      - name: Package macOS app
         shell: bash
         env:
-          STOATMD_GOOGLE_CLIENT_ID: ${{ github.event_name == 'pull_request' && 'stoatmd-ci-placeholder.apps.googleusercontent.com' || secrets.STOATMD_GOOGLE_CLIENT_ID || 'stoatmd-ci-placeholder.apps.googleusercontent.com' }}
-          STOATMD_GOOGLE_CLIENT_SECRET: ${{ github.event_name == 'pull_request' && 'stoatmd-ci-placeholder' || secrets.STOATMD_GOOGLE_CLIENT_SECRET || 'stoatmd-ci-placeholder' }}
-          STOATMD_DROPBOX_APP_KEY: ${{ github.event_name == 'pull_request' && 'stoatmd-ci-placeholder' || secrets.STOATMD_DROPBOX_APP_KEY || 'stoatmd-ci-placeholder' }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
@@ -184,22 +143,7 @@ jobs:
           BUILD: ${{ steps.meta.outputs.build }}
         run: |
           set -euo pipefail
-          if [[ -z "$STOATMD_GOOGLE_CLIENT_ID" || -z "$STOATMD_GOOGLE_CLIENT_SECRET" || -z "$STOATMD_DROPBOX_APP_KEY" ]]; then
-            echo "::error::Configure STOATMD_GOOGLE_CLIENT_ID, STOATMD_GOOGLE_CLIENT_SECRET and STOATMD_DROPBOX_APP_KEY repository secrets"
-            exit 1
-          fi
           if [[ "${GITHUB_EVENT_NAME}" != "pull_request" ]]; then
-            # A release must not silently embed the placeholder OAuth client.
-            for name in STOATMD_GOOGLE_CLIENT_ID STOATMD_GOOGLE_CLIENT_SECRET STOATMD_DROPBOX_APP_KEY; do
-              if [[ "${!name}" == *placeholder* ]]; then
-                echo "::error::Configure the $name repository secret before releasing"
-                exit 1
-              fi
-            done
-          fi
-          if [[ "${{ matrix.target }}" == "windows" ]]; then
-            python scripts/desktop_release.py --version "$VERSION" --build "$BUILD"
-          elif [[ "${{ matrix.target }}" == "macos" && "${GITHUB_EVENT_NAME}" != "pull_request" ]]; then
             if [[ -z "${MACOS_SIGNING_IDENTITY:-}" ]]; then
               echo "::error::The Developer ID certificate was not imported"
               exit 1
@@ -212,27 +156,19 @@ jobs:
               --identity "$MACOS_SIGNING_IDENTITY" \
               --version "$VERSION" --build "$BUILD"
           else
-            python3 scripts/desktop_release.py --version "$VERSION" --build "$BUILD"
+            STOATMD_APP_VERSION="$VERSION" nsh package --target macos \
+              --out .nsh/release-macos --icon assets/app-logos/thread.png \
+              --app-version "$VERSION" --build "$BUILD"
           fi
 
       - name: Upload macOS release artifact
-        if: matrix.target == 'macos' && github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: stoatmd-macos
           path: |
             .nsh/release-macos/StoatMD-*.dmg
             .nsh/release-macos/StoatMD-*.zip
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: Upload desktop artifact
-        if: matrix.target != 'macos' && github.event_name != 'pull_request'
-        uses: actions/upload-artifact@v4
-        with:
-          name: stoatmd-${{ matrix.target }}
-          path: |
-            .nsh/release-desktop/StoatMD-*-${{ matrix.target }}.*
           if-no-files-found: error
           retention-days: 14
 
@@ -266,7 +202,7 @@ jobs:
         run: |
           set -euo pipefail
           ls -lh
-          sha256sum StoatMD-*.dmg StoatMD-*.zip StoatMD-*.tar.gz > SHA256SUMS-desktop.txt
+          sha256sum StoatMD-*.dmg StoatMD-*.zip > SHA256SUMS-desktop.txt
           cat SHA256SUMS-desktop.txt
           dmg="$(ls StoatMD-*.dmg)"
           # 官网与应用内更新按这个固定名字下载；内容与版本化 DMG 相同。
@@ -280,12 +216,9 @@ jobs:
           set -euo pipefail
           NOTES="$RUNNER_TEMP/desktop-release-notes.md"
           {
-            echo "## StoatMD ${TAG#v} — Desktop builds"
+            echo "## StoatMD ${TAG#v} — macOS build"
             echo
-            echo "Free desktop builds for macOS, Windows and Linux."
-            echo
-            echo "macOS ships a Developer ID signed and notarized DMG; the ZIP is the notarization upload."
-            echo "Windows packages are unsigned. On first launch, follow your operating system's security prompt."
+            echo "Developer ID signed and notarized DMG for macOS."
             echo
             echo "Verify downloaded packages with SHA256SUMS-desktop.txt."
           } > "$NOTES"

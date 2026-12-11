@@ -12,7 +12,6 @@ const handlers = (): AppMenuHandlers => ({
   checkUpdates: () => {},
   openFolder: () => {},
   newNote: () => {},
-  syncNow: () => {},
   toggleSidebar: () => {},
   toggleInspector: () => {},
   setMode: () => {},
@@ -20,7 +19,6 @@ const handlers = (): AppMenuHandlers => ({
 });
 
 const state = (patch: Partial<AppMenuState> = {}): AppMenuState => ({
-  mac: true,
   mode: "split",
   sidebarVisible: true,
   inspectorOpen: false,
@@ -28,7 +26,6 @@ const state = (patch: Partial<AppMenuState> = {}): AppMenuState => ({
   theme: "merino-light",
   readerWidth: "comfortable",
   renderMode: "color",
-  syncEnabled: true,
   searchEnabled: true,
   findKeys: { open: "mod+f", next: "mod+g", previous: "mod+shift+g" },
   ...patch,
@@ -56,15 +53,8 @@ test("应用菜单：mac 顶层含 StoatMD / File / Edit / View / Window", () =>
   const menu = appMenu(state(), handlers()) as Item[];
   expect(menu.map((item) => item.label)).toEqual(["StoatMD", "File", "Edit", "View", "Window"]);
   expect(labels(top(menu, "Window"))).toEqual(["role:minimize", "role:zoom"]);
-});
-
-test("应用菜单：File 含 Sync Now 与 close，Sync Now 随连接状态禁用", () => {
-  const menu = appMenu(state(), handlers()) as Item[];
   const file = top(menu, "File");
-  expect(find(file, "Sync now")?.disabled).toBe(false);
   expect(file.filter(Boolean).pop()?.role).toBe("close");
-  const offline = top(appMenu(state({ syncEnabled: false }), handlers()) as Item[], "File");
-  expect(find(offline, "Sync now")?.disabled).toBe(true);
 });
 
 test("应用菜单：View 含侧栏 / 目录栏 / 模式 / 缩放 / 主题 / 宽度 / 颜色 / 全屏", () => {

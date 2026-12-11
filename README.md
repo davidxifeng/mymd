@@ -1,8 +1,6 @@
 # StoatMD
 
-A Markdown notebook for people and AI agents. StoatMD keeps notes as ordinary Markdown files in a folder you control, with optional Google Drive or Dropbox sync.
-
-**Desktop is free. The official iOS app is a one-time purchase on the App Store.** The source is available for personal, noncommercial use; you can build and sign your own copy.
+A local-first Markdown notebook for macOS, built for people and AI agents. StoatMD keeps notes as ordinary Markdown files in a folder you control.
 
 [Website](https://stoatmd.com) · [Releases](https://github.com/richcalls/stoatmd/releases) · [Issues](https://github.com/richcalls/stoatmd/issues) · [简体中文](README.zh-CN.md)
 
@@ -10,24 +8,14 @@ A Markdown notebook for people and AI agents. StoatMD keeps notes as ordinary Ma
 
 ## Features
 
-- Write plain Markdown files that you can open with other editors and local or remote AI agents.
+- Write plain Markdown files that you can open with other editors, external sync tools, and local or remote AI agents.
 - Switch between source editing, split view, and a focused reading view.
 - Search notes, browse a collapsible folder tree, and manage files from the app.
-- Sync through your own Google Drive or Dropbox account, with offline caching and conflict handling.
 - Choose from 20 themes, adjust typography, and use the interface in eight languages.
-- On iPhone and iPad, connect a cloud folder and continue working offline with a local cache.
-
-## Availability
-
-| Platform | Availability |
-| --- | --- |
-| macOS | Free; local folders and cloud sync. Tagged releases include an ad-hoc signed CI ZIP; maintainers may also publish a notarized installer. |
-| iOS / iPadOS | Official app sold as a one-time App Store purchase; personal builds are supported |
-| Windows / Linux | Free desktop packages are built automatically for tagged releases |
 
 ## Build from source
 
-Requirements: Rust stable, Python 3, and [nsh CLI 0.9.0](https://nsh.dev). Full Xcode is required for iOS simulator and device builds.
+Requirements: macOS, Rust stable, and [nsh CLI 0.9.0](https://nsh.dev).
 
 ```sh
 git clone https://github.com/richcalls/stoatmd.git
@@ -38,7 +26,7 @@ nsh test
 nsh run --target macos
 ```
 
-For Google Drive or Dropbox, configure your own OAuth client. For personal iPhone installation, use your own Apple Development certificate, provisioning profile, and app identifiers. See the [build guide](docs/BUILDING.md) for setup and platform-specific commands.
+See the [build guide](docs/BUILDING.md) for packaging and release commands.
 
 ## License
 

@@ -10,8 +10,6 @@ import { controlFocusStyle, controlHoverStyle, controlPressStyle, chromeColors, 
 import { previewTextStyles } from "./EditorWorkspace";
 import { localePref, setLocalePref, t, type LocalePref } from "./i18n";
 import { saveLocale } from "./prefs";
-import { storageBusy } from "../storage/state";
-import { SyncSettings } from "./SyncSettings";
 import { applyReaderWidth, readerWidth, type ReaderWidth } from "./readerWidth";
 import { THEMES, applyTheme, colors, themeId, type ThemePreset } from "./theme";
 import {
@@ -43,25 +41,18 @@ import {
   systemFonts,
 } from "./typography";
 
-export type SettingsTab = "appearance" | "font" | "sync";
+export type SettingsTab = "appearance" | "font";
 
 type Props = {
   open: boolean;
   tab: SettingsTab;
   onTab: (tab: SettingsTab) => void;
   onClose: () => void;
-  vaultRoot?: string | null;
-  onOpenVault?: () => void;
-  onBeforeMigration?: () => Promise<void>;
-  onStorageActivated?: (root: string) => Promise<void>;
-  onSyncNow?: () => void;
-  onManageConflicts?: () => void;
 };
 
 const TABS: { id: SettingsTab; labelKey: string; icon: IconName }[] = [
   { id: "appearance", labelKey: "settings.appearance", icon: "palette" },
   { id: "font", labelKey: "settings.font", icon: "text-t" },
-  { id: "sync", labelKey: "storage.title", icon: "folder" },
 ];
 
 /** 语言名用各自的写法，只有「跟随系统」随界面翻译。 */
@@ -707,7 +698,6 @@ function LocalePicker() {
 /** 独立设置窗口的内容；标题栏、窗口按钮与调整大小由 AppKit 管理。 */
 export function SettingsSheet(props: Props) {
   const close = () => {
-    if (storageBusy()) return;
     props.onClose();
   };
   const formatLineHeight = () => String(Number(fontLineHeight().toFixed(2)));
@@ -773,7 +763,7 @@ export function SettingsSheet(props: Props) {
                 <View
                   role="button"
                   testID={`settings-tab-${item.id}`}
-                  onPress={() => { if (!storageBusy()) props.onTab(item.id); }}
+                  onPress={() => props.onTab(item.id)}
                   hoverStyle={on() ? { backgroundColor: chromeColors().selection } : controlHoverStyle()}
                   focusStyle={controlFocusStyle()}
                   activeStyle={controlPressStyle()}
@@ -1016,17 +1006,6 @@ export function SettingsSheet(props: Props) {
               </View>
             </If>
 
-            <If when={props.tab === "sync"}>
-              <SyncSettings
-                open={props.open}
-                vaultRoot={props.vaultRoot}
-                onOpenVault={props.onOpenVault}
-                onBeforeMigration={props.onBeforeMigration}
-                onStorageActivated={props.onStorageActivated}
-                onSyncNow={props.onSyncNow}
-                onManageConflicts={props.onManageConflicts}
-              />
-            </If>
           </View>
         </Scroll>
         </View>

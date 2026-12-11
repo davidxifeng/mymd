@@ -1,5 +1,5 @@
 import { uiTextSize } from "./typography";
-import { Text, View, effect, platform, signal } from "nsh";
+import { Text, View, effect, signal } from "nsh";
 import { Button } from "nsh/base";
 import { titleBar } from "nsh/desktop";
 import { Icon } from "./Icon";
@@ -72,12 +72,12 @@ export function WindowBar(props: Props) {
   effect(() => {
     const height = titleBar().height;
     // AppKit 缩放期间会暂时用旧的内容矩形计算窗口栏，保留最近的有效高度。
-    if (platform.os !== "macos" || height <= 44) {
+    if (height <= 44) {
       barH.set(Math.max(height, WINDOW_BAR_HEIGHT));
     }
   });
   const hovered = signal(false);
-  const revealed = () => hovered() || platform.os === "ios" || platform.os === "android";
+  const revealed = () => hovered();
   // 两翼等宽，并分别避开各平台的系统窗口按钮。
   const wingWidth = () => Math.max(titleBar().left + 42, titleBar().right + 116);
   return (

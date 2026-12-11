@@ -1,16 +1,11 @@
 import { uiTextSize, uiLineHeight } from "./typography";
-import { Clipboard, Text, View, cleanup, effect, keymap, openUrl, platform, signal } from "nsh";
+import { Clipboard, Text, View, cleanup, effect, keymap, openUrl, signal } from "nsh";
 import { AlertDialog, Button, Dialog, Input, ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { Menu, currentWindow } from "nsh/desktop";
 import { StoatMeta, Vault, VaultDialog, type VaultEntryDto } from "stoatmd/native";
-import { activeStorage, readActiveStorage, storageBusy } from "../storage/state";
-import { syncRuntime } from "../sync/runtime";
-import { isTransientSyncError, shownSyncFailure } from "../sync/errorText";
-import { remoteNotePath } from "../sync/paths";
-import { READER_CONFIG_PATH, readerWidth, restoreReaderWidth } from "./readerWidth";
+import { readerWidth, restoreReaderWidth } from "./readerWidth";
 import { ArticleInspector, type InspectorTab } from "./ArticleInspector";
 import { articleModel, type OutlineEntry } from "./articleModel";
-import { ConflictDialog } from "./ConflictDialog";
 import { EditorWorkspace } from "./EditorWorkspace";
 import { findShortcuts, type FindAction, type FindRequest } from "./findShortcuts";
 import { Icon } from "./Icon";
@@ -47,15 +42,8 @@ const PREVIEW_MS = 250;
 const POLL_MS = 1500;
 /** 自己写入后这段时间内的 watcher 事件不算外部改动。 */
 const SELF_WRITE_MS = 4000;
-/** 保存后延迟推送到云端，避开连续输入。 */
-const SYNC_AFTER_SAVE_MS = 2500;
-/** 定时拉取云端变化；冲突未处理时暂停，等用户选择。 */
-const SYNC_PULL_MS = 90_000;
-const SYNC_START_DELAY_MS = 1200;
 /** 窄窗口下右栏改为覆盖画布，避免挤压正文。 */
 const NARROW_OVERLAY = 920;
-/** Mac 瞬时同步错误连续出现这么多次才显示（手动同步立即显示）。 */
-const SYNC_ERROR_AFTER = 3;
 
 /** Mac 两栏壳：左栏文件树 + 内嵌画布（编辑/预览） + 可收起文章栏。 */
 export function MacShell() {
@@ -88,7 +76,6 @@ export function MacShell() {
   const status = signal("");
   const bootstrapped = signal(false);
   const conflictOpen = signal(false);
-  const syncConflictOpen = signal(false);
   /** 正在重命名的笔记（null 时弹窗关闭）。 */
   const renamePath = signal<string | null>(null);
   const renameDraft = signal("");
@@ -117,7 +104,6 @@ export function MacShell() {
   let liveText = "";
   /** 自己写入过的文件，忽略随后 watcher 报回的变更。 */
   const selfWrites = new Map<string, number>();
-  let syncTimer: ReturnType<typeof setTimeout> | null = null;
 
   const listEntriesAsync = (v: Vault): Promise<VaultEntryDto[]> =>
     typeof v.listRecursiveAsync === "function"
@@ -270,68 +256,6 @@ export function MacShell() {
     selfWrites.set(normalizeVaultPath(path), Date.now() + SELF_WRITE_MS);
   };
 
-  /** 云端删除的当前笔记不再重新打开；让 refreshTree 自己切换或清空。 */
-  const stillOnCur = (v: Vault, path: string): boolean => {
-    if (opened()?.path !== path) return false;
-    try {
-      v.mtime(path);
-      return true;
-    } catch {
-      return false;
-    }
-  };
-
-  /** 连续瞬时同步失败计数：达到阈值才把错误摆到状态栏（手动同步立即显示）。 */
-  const syncFails = signal(0);
-  const runSync = async (manual = false) => {
-    if (storageBusy()) return;
-    const v = vault();
-    if (!v || !syncRuntime.isAttached()) return;
-    await flushSave();
-    // 冲突不再挡住整库同步；只在出现新的冲突路径时弹窗，定时同步不反复打断。
-    const known = new Set(syncRuntime.conflicts().map((item) => item.path));
-    const result = await syncRuntime.syncNow();
-    const failure = syncRuntime.error();
-    syncFails.set(
-      !failure || !isTransientSyncError(failure)
-        ? 0
-        : manual ? SYNC_ERROR_AFTER : syncFails() + 1,
-    );
-    if (!result || storageBusy() || vault() !== v) return;
-    if (result.changedLocal.includes(READER_CONFIG_PATH)) await restoreReaderWidth(v.root);
-    if (result.conflicts.some((item) => !known.has(item.path))) syncConflictOpen.set(true);
-    if (result.changedLocal.length > 0) {
-      const cur = opened();
-      for (const path of result.changedLocal) markSelfWrite(path);
-      refreshTree(v, folderId());
-      if (cur && result.changedLocal.includes(cur.path) && stillOnCur(v, cur.path)) {
-        await openNote(v, cur.path, true);
-        setStatus(t("vault.reloaded"), true);
-      }
-    }
-  };
-
-  // 保存后只推变化的文件；云端版本冲突时交回一次全量同步处理。
-  const pendingPush = new Set<string>();
-  const scheduleSyncPush = (path: string) => {
-    if (!syncRuntime.isAttached()) return;
-    pendingPush.add(path);
-    if (syncTimer) clearTimeout(syncTimer);
-    syncTimer = setTimeout(() => {
-      syncTimer = null;
-      const paths = Array.from(pendingPush);
-      pendingPush.clear();
-      void (async () => {
-        // quiet：保存后的后台推送失败不翻状态栏，下一轮全量同步再报告。
-        const result = await syncRuntime.pushPaths(paths, true);
-        if (result?.needsFullSync) await runSync();
-      })();
-    }, SYNC_AFTER_SAVE_MS);
-  };
-
-  /** 状态栏可见的同步失败：瞬时错误未达阈值时按「已同步」显示，不吓人。 */
-  const shownSyncError = () => shownSyncFailure(syncRuntime.error(), syncFails(), SYNC_ERROR_AFTER);
-
   /** 保存后只改这一篇的 mtime 并重排，不再全库扫描。 */
   const patchNoteMtime = (path: string, mtimeMs: number) => {
     const id = normalizeVaultPath(path);
@@ -354,7 +278,7 @@ export function MacShell() {
       vaultRoot.set(v.root);
       await restoreReaderWidth(v.root);
       await saveRoot(v.root);
-      win.set({ title: `StoatMD — ${syncRuntime.connection()?.remoteName || vaultNameFromRoot(v.root)}` });
+      win.set({ title: `StoatMD — ${vaultNameFromRoot(v.root)}` });
       folderId.set("");
       selectedNoteId.set("");
       collapsed.set([]);
@@ -369,10 +293,6 @@ export function MacShell() {
       selfWrites.clear();
       refreshTree(v, "");
       status.set("");
-      syncRuntime.attach(v);
-      setTimeout(() => {
-        if (vault() === v) void runSync();
-      }, SYNC_START_DELAY_MS);
     } catch (err) {
       status.set(String(err));
       if (failOnError) throw err;
@@ -380,8 +300,6 @@ export function MacShell() {
   };
 
   const pickAndOpen = async () => {
-    if (storageBusy()) return;
-    if (vaultRoot() || activeStorage()) { openSettings("sync"); return; }
     try {
       const picked = await VaultDialog.pickFolder();
       if (picked) await openVaultAt(picked);
@@ -396,14 +314,12 @@ export function MacShell() {
   };
 
   const selectNote = (id: string) => {
-    if (storageBusy()) return;
     const v = vault();
     if (!v) return;
     void openNote(v, id);
   };
 
   const createNote = async () => {
-    if (storageBusy()) return;
     const v = vault();
     if (!v) return;
     await flushSave();
@@ -426,7 +342,6 @@ export function MacShell() {
   };
 
   const beginRename = (id: string) => {
-    if (storageBusy()) return;
     const path = normalizeVaultPath(id);
     renamePath.set(path);
     renameDraft.set(titleFromName(path.split("/").pop() ?? path));
@@ -441,7 +356,6 @@ export function MacShell() {
   };
 
   const confirmRename = async () => {
-    if (storageBusy()) return;
     const v = vault();
     const from = renamePath();
     if (!v || !from) return;
@@ -478,7 +392,6 @@ export function MacShell() {
   };
 
   const duplicateNote = async (v: Vault, id: string) => {
-    if (storageBusy()) return;
     await flushSave();
     try {
       const source = v.read(id);
@@ -498,7 +411,6 @@ export function MacShell() {
   };
 
   const trashNote = async (v: Vault, id: string) => {
-    if (storageBusy()) return;
     const path = normalizeVaultPath(id);
     const title =
       notes().find((n) => n.id === path)?.title ??
@@ -511,7 +423,7 @@ export function MacShell() {
         { id: "trash", label: t("context.trash"), role: "destructive" },
       ],
     });
-    if (action !== "trash" || storageBusy()) return;
+    if (action !== "trash") return;
     await flushSave();
     try {
       v.trash(path);
@@ -526,15 +438,9 @@ export function MacShell() {
 
   const copyNotePath = async (v: Vault, id: string, relative: boolean) => {
     try {
-      const connection = syncRuntime.connection();
-      const cloud = !relative && connection?.localRoot === v.root ? connection : null;
-      const text = relative
-        ? normalizeVaultPath(id)
-        : cloud
-          ? remoteNotePath(cloud.provider, cloud.remotePath, id)
-          : v.absolute(id);
+      const text = relative ? normalizeVaultPath(id) : v.absolute(id);
       await Clipboard.writeText(text);
-      setStatus(t(relative ? "context.copiedRelative" : cloud ? "context.copiedCloudPath" : "context.copiedPath"), true);
+      setStatus(t(relative ? "context.copiedRelative" : "context.copiedPath"), true);
     } catch (err) {
       setStatus(String(err));
     }
@@ -551,8 +457,6 @@ export function MacShell() {
   const showNoteMenu = (id: string, at: { x: number; y: number }) => {
     const v = vault();
     if (!v) return;
-    const mac = platform.os === "macos";
-    const cloud = syncRuntime.connection()?.localRoot === v.root;
     void Menu.popup(
       [
         {
@@ -561,16 +465,13 @@ export function MacShell() {
             void openNote(v, id);
           },
         },
-        mac && !cloud && { type: "separator" as const },
-        // A cloud-backed vault is an app-managed offline cache. Finder cannot
-        // reveal its Google Drive/Dropbox path, so do not expose a misleading
-        // local-cache action in that menu.
-        mac && !cloud && {
+        { type: "separator" as const },
+        {
           label: t("context.reveal"),
           onSelect: () => revealNote(v, id),
         },
         {
-          label: t(cloud ? "context.copyCloudPath" : "context.copyPath"),
+          label: t("context.copyPath"),
           onSelect: () => {
             void copyNotePath(v, id, false);
           },
@@ -589,8 +490,8 @@ export function MacShell() {
             void duplicateNote(v, id);
           },
         },
-        mac && { type: "separator" as const },
-        mac && {
+        { type: "separator" as const },
+        {
           label: t("context.trash"),
           onSelect: () => {
             void trashNote(v, id);
@@ -639,7 +540,6 @@ export function MacShell() {
         markSelfWrite(cur.path);
         patchNoteMtime(cur.path, result.mtimeMs);
         setStatus(t("vault.saved"), true);
-        scheduleSyncPush(cur.path);
         // 写盘期间可能已经切到别的笔记：只更新仍打开的那篇
         if (opened()?.path === cur.path) {
           const stillDirty = liveText !== content;
@@ -700,7 +600,6 @@ export function MacShell() {
   };
 
   const onDraftChange = (value: string) => {
-    if (storageBusy()) return;
     liveText = value;
     const cur = opened();
     if (!cur) return;
@@ -720,21 +619,10 @@ export function MacShell() {
     sidebarMode.update((current) => (current === "expanded" ? "hidden" : "expanded"));
   };
 
-  const settingsWindow = createSettingsWindow({
-    vaultRoot,
-    onBeforeMigration: async () => {
-      await flushSave();
-      if (opened()?.dirty) throw new Error(t("storage.error.unsaved"));
-    },
-    onStorageActivated: async root => { await openVaultAt(root, true); },
-    onOpenVault: () => { win.focus(); void pickAndOpen(); },
-    onSyncNow: () => { void runSync(true); },
-    onManageConflicts: () => { win.focus(); syncConflictOpen.set(true); },
-  });
+  const settingsWindow = createSettingsWindow({ vaultRoot });
   const openSettings = (tab: SettingsTab) => settingsWindow.open(tab);
 
-  const searchEnabled = () => !!opened() && renamePath() === null
-    && !conflictOpen() && !syncConflictOpen();
+  const searchEnabled = () => !!opened() && renamePath() === null && !conflictOpen();
   const requestFind = (action: FindAction) => {
     if (searchEnabled()) findRequest.update((request) => ({ id: request.id + 1, action }));
   };
@@ -744,17 +632,13 @@ export function MacShell() {
     if (bootstrapped()) return;
     bootstrapped.set(true);
     void (async () => {
-      await syncRuntime.load();
-      const active = await readActiveStorage();
-      const saved = active?.root ?? await loadSavedRoot();
+      const saved = await loadSavedRoot();
       if (saved) {
         try {
           await openVaultAt(saved);
         } catch {
           // 路径失效则等待用户重选
         }
-      } else {
-        syncRuntime.attach(null);
       }
     })().catch(err => status.set(String(err)));
   });
@@ -782,11 +666,8 @@ export function MacShell() {
   // 应用菜单：只在菜单项实际依赖的状态变化时才重建原生 NSMenu，避免同步阶段抖动反复重绘菜单。
   let lastMenuKey = "";
   effect(() => {
-    const mac = platform.os === "macos";
     const findKeys = findShortcuts();
-    const syncPhase = syncRuntime.phase();
     const menuState = {
-      mac,
       mode: mode(),
       sidebarVisible: sidebarMode() !== "hidden",
       inspectorOpen: inspectorOpen(),
@@ -794,12 +675,10 @@ export function MacShell() {
       theme: themeId(),
       readerWidth: readerWidth(),
       renderMode: renderMode(),
-      syncEnabled: syncRuntime.connection() !== null &&
-        syncPhase !== "syncing" && syncPhase !== "authorizing",
       searchEnabled: searchEnabled(),
       findKeys,
     };
-    const key = `${locale()}|${menuState.mac}|${menuState.mode}|${menuState.sidebarVisible}|${menuState.inspectorOpen}|${menuState.noteOpen}|${menuState.theme}|${menuState.readerWidth}|${menuState.renderMode}|${menuState.syncEnabled}|${menuState.searchEnabled}`;
+    const key = `${locale()}|${menuState.mode}|${menuState.sidebarVisible}|${menuState.inspectorOpen}|${menuState.noteOpen}|${menuState.theme}|${menuState.readerWidth}|${menuState.renderMode}|${menuState.searchEnabled}`;
     if (key === lastMenuKey) return;
     lastMenuKey = key;
     Menu.setApplicationMenu(appMenu(
@@ -809,7 +688,6 @@ export function MacShell() {
         checkUpdates,
         openFolder: () => void pickAndOpen(),
         newNote: () => void createNote(),
-        syncNow: () => void runSync(true),
         toggleSidebar: () => cycleSidebar(),
         toggleInspector: () => inspectorOpen.set(!inspectorOpen()),
         setMode: (m) => changeMode(m),
@@ -822,7 +700,7 @@ export function MacShell() {
   effect(() => {
     const id = setInterval(() => {
       const v = vault();
-      if (storageBusy() || !v || conflictOpen() || syncRuntime.phase() === "syncing") return;
+      if (!v || conflictOpen()) return;
       const changes = v.pollChanges();
       if (changes.length === 0) return;
       const now = Date.now();
@@ -869,10 +747,6 @@ export function MacShell() {
         clearTimeout(saveTimer);
         saveTimer = null;
       }
-      if (syncTimer) {
-        clearTimeout(syncTimer);
-        syncTimer = null;
-      }
       if (statusTimer) {
         clearTimeout(statusTimer);
         statusTimer = null;
@@ -881,15 +755,6 @@ export function MacShell() {
     });
   });
 
-  // 定时拉取云端变化（保存后另有防抖推送）
-  effect(() => {
-    const id = setInterval(() => {
-      if (!syncRuntime.isAttached()) return;
-      if (syncRuntime.phase() === "syncing" || syncRuntime.phase() === "paused") return;
-      void runSync();
-    }, SYNC_PULL_MS);
-    cleanup(() => clearInterval(id));
-  });
 
   const fileName = () => {
     const cur = opened();
@@ -898,7 +763,7 @@ export function MacShell() {
   };
 
   const noteTitle = () => (opened() ? titleFromName(fileName()) : "");
-  const vaultName = () => syncRuntime.connection()?.remoteName || vaultNameFromRoot(vaultRoot());
+  const vaultName = () => vaultNameFromRoot(vaultRoot());
   /** 目录与统计共用同一份（防抖后的）正文快照。 */
   const article = () => articleModel(previewDraft());
   const narrow = () => windowWidth() > 0 && windowWidth() < NARROW_OVERLAY;
@@ -915,7 +780,7 @@ export function MacShell() {
   // 文章栏打开时 Escape 收起；有弹窗时不抢占，留给弹窗自己处理
   effect(() => {
     if (!inspectorOpen()) return;
-    if (renamePath() !== null || conflictOpen() || syncConflictOpen()) return;
+    if (renamePath() !== null || conflictOpen()) return;
     const off = keymap.bind("escape", () => inspectorOpen.set(false));
     cleanup(off);
   });
@@ -1060,21 +925,7 @@ export function MacShell() {
                 onNewNote={() => {
                   void createNote();
                 }}
-                onSync={() => {
-                  if (syncRuntime.conflicts().length > 0) {
-                    syncConflictOpen.set(true);
-                  } else {
-                    openSettings("sync");
-                  }
-                }}
-                vaultRoot={syncRuntime.connection() ? null : vaultRoot()}
-                syncPhase={!shownSyncError() &&
-                  (syncRuntime.phase() === "error" || syncRuntime.phase() === "offline")
-                  ? "synced"
-                  : syncRuntime.phase()}
-                syncError={shownSyncError()}
-                syncSkipped={syncRuntime.skipped()}
-                syncConflictCount={syncRuntime.conflicts().length}
+                vaultRoot={vaultRoot()}
               />
             </View>
           </ResizablePanel>
@@ -1109,7 +960,6 @@ export function MacShell() {
               <View style={{ flex: 1, minWidth: 0, flexDirection: "column" }}>
                 <If when={!!opened()}>
                   <EditorWorkspace
-                    readOnly={storageBusy()}
                     source={draft()}
                     preview={previewDraft()}
                     onChange={onDraftChange}
@@ -1125,7 +975,7 @@ export function MacShell() {
                   <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 10 }}>
                     <Icon name="file-text" color={colors().ink3} size={28} />
                     <Text style={{ fontSize: uiTextSize(13), color: colors().ink2 }}>
-                      {notes().length === 0 ? t("note.empty") : t("mobile.selectNote")}
+                      {notes().length === 0 ? t("note.empty") : t("note.select")}
                     </Text>
                   </View>
                 </If>
@@ -1333,13 +1183,6 @@ export function MacShell() {
         </Dialog>
       </If>
 
-      <ConflictDialog
-        open={syncConflictOpen()}
-        onClose={() => syncConflictOpen.set(false)}
-        onResolved={() => {
-          void runSync();
-        }}
-      />
     </View>
   );
 }
