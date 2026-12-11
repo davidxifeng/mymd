@@ -1,5 +1,6 @@
 import { List, View, batch, cleanup, computed, effect, keymap, signal, type InputRef } from "nsh";
 import { Editor, ResizablePanel, ResizablePanelGroup, TextView, type EditorDecoration, type EditorRef, type EditorSearchResult, type TextViewStyles } from "nsh/base";
+import { Vault } from "stoatmd/native";
 import { FindBar } from "./FindBar";
 import { findShortcuts, type FindRequest } from "./findShortcuts";
 import { markdownDecorations } from "./markdownDecorations";
@@ -12,6 +13,12 @@ import {
   previewModel,
   resolveAnchor,
 } from "./previewModel";
+import {
+  bytesToDataUri,
+  collectRelativeImageSources,
+  mimeTypeForImagePath,
+  rewriteBlockImages,
+} from "./previewImages";
 import { colors, themePreset, type ThemePalette, type ThemePreset } from "./theme";
 import { editorFontSize, editorLineHeight, editorFontFamily, fontSize, lineHeightPx, documentFontFamily, systemFonts } from "./typography";
 import { readerWidth } from "./readerWidth";
@@ -40,6 +47,7 @@ type Props = {
   onChange: (value: string) => void;
   mode: ViewMode;
   documentId?: string;
+  vaultRoot?: string;
   findRequest?: FindRequest;
   searchEnabled?: boolean;
   onRevealEditor: () => void;
@@ -172,6 +180,7 @@ export function EditorWorkspace(props: Props) {
   let findInput: InputRef | null = null;
   let findGeneration = 0;
   let selectPending = false;
+  const imageCache = new Map<string, string>();
   const shortcuts = findShortcuts();
   const focusFind = () => {
     findInput?.focus();
@@ -552,8 +561,34 @@ export function EditorWorkspace(props: Props) {
       fontSize: fontSize(),
       lineHeight: lineHeightPx(),
     });
+    let blocks = model.blocks;
+    const root = props.vaultRoot;
+    if (root) {
+      const relImages = collectRelativeImageSources(blocks, props.documentId);
+      if (relImages.length > 0) {
+        const resolvedMap = new Map<string, string>();
+        const vault = Vault.open(root);
+        for (const { rawSrc, resolvedPath } of relImages) {
+          const cacheKey = `${root}\u0000${resolvedPath}`;
+          let uri = imageCache.get(cacheKey);
+          if (!uri) {
+            try {
+              const bytes = vault.readBytes(resolvedPath);
+              uri = bytesToDataUri(bytes, mimeTypeForImagePath(resolvedPath));
+              imageCache.set(cacheKey, uri);
+            } catch {
+              // 图片不存在或读取失败时保持原路径
+            }
+          }
+          if (uri) resolvedMap.set(rawSrc, uri);
+        }
+        if (resolvedMap.size > 0) {
+          blocks = rewriteBlockImages(blocks, resolvedMap);
+        }
+      }
+    }
     batch(() => {
-      previewBlocks.set(model.blocks);
+      previewBlocks.set(blocks);
       previewItemSize.set(model.estimatedItemSize);
       previewAnchors.set(model.anchors);
     });

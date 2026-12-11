@@ -965,6 +965,7 @@ export function MacShell() {
                     onChange={onDraftChange}
                     mode={mode()}
                     documentId={opened()?.path}
+                    vaultRoot={vaultRoot() ?? undefined}
                     findRequest={findRequest()}
                     searchEnabled={searchEnabled()}
                     onRevealEditor={() => changeMode("split")}
