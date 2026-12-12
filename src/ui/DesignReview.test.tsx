@@ -8,6 +8,8 @@ test("macOS design review: shell in light and dark, all modes", async () => {
     { name: "preview-light", params: { theme: "merino-light", mode: "preview" } },
     { name: "preview-light-inspector", params: { theme: "merino-light", mode: "preview", inspector: true } },
     { name: "split-light", params: { theme: "merino-light", mode: "split" } },
+    { name: "write-light", params: { theme: "merino-light", mode: "write" } },
+    { name: "write-dark", params: { theme: "merino-dark", mode: "write", note: "slow" } },
     { name: "edit-light", params: { theme: "merino-light", mode: "edit" } },
     { name: "preview-dark-inspector", params: { theme: "merino-dark", mode: "preview", inspector: true } },
     { name: "empty-light", params: { theme: "merino-light", empty: true } },

@@ -6,6 +6,8 @@ use std::sync::{Arc, Mutex};
 
 use nsh_core::prelude::*;
 mod settings_window;
+mod writing;
+use writing::WritingMarkdown;
 use settings_window::SettingsWindow;
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use stoatmd_core::{Vault as CoreVault, VaultError};
@@ -19,6 +21,7 @@ fn native(registry: &mut Registry) {
         .module::<SystemFonts>()
         .module::<AppIcon>()
         .module::<SettingsWindow>()
+        .module::<WritingMarkdown>()
         .class::<Vault>();
 }
 

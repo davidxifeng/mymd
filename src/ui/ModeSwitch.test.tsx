@@ -11,6 +11,9 @@ test("模式切换：点击仅预览后状态变为 preview", async () => {
   await app.press("id:mode-edit");
   expect(app.texts()).toContain("edit");
 
+  await app.press("id:mode-write");
+  expect(app.texts()).toContain("write");
+
   await app.press("id:mode-split");
   expect(app.texts()).toContain("split");
 });

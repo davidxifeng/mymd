@@ -1,9 +1,7 @@
 import type { EditorRef } from "nsh/base";
 import type { ListRef, ScrollEvent } from "nsh";
-
 import { editorLineHeight } from "./typography";
-
-type Mode = "edit" | "split" | "preview";
+import type { ViewMode } from "./Toolbar";
 
 /**
  * 编辑区没有滚动事件，只能逐帧读 `scrollOffset()`；
@@ -11,7 +9,8 @@ type Mode = "edit" | "split" | "preview";
  * 并用回环窗口把程序化滚动引发的回声过滤掉。
  */
 const S = {
-  mode: "edit" as Mode,
+  mode: "edit" as ViewMode,
+  writingJump: null as ((block: number) => void) | null,
   editor: null as EditorRef | null,
   hidden: null as EditorRef | null,
   preview: null as ListRef | null,
@@ -291,7 +290,11 @@ export function watchEditorScroll(fn: (editorY: number) => void): () => void {
 }
 
 /** 把编辑区跳到某个源码行（目录跳转）；分栏时同步带动预览。 */
-export function scrollEditorToLine(line: number) {
+export function scrollEditorToLine(line: number, blockIndex?: number) {
+  if (S.mode === "write" && blockIndex !== undefined) {
+    S.writingJump?.(blockIndex);
+    return;
+  }
   const editor = S.editor ?? S.hidden;
   if (!editor) return;
   const y = Math.max(0, line * editorLineHeight() - 20);
@@ -410,7 +413,19 @@ export function restoreDocumentScroll(progress: number) {
   }
 }
 
-export function setSyncMode(mode: Mode) {
+/** 富文本编辑器直接上报实际高度和偏移，不需要源码的隐藏测量探针。 */
+export function attachWritingScroll(jump: (block: number) => void) {
+  S.writingJump = jump;
+  return () => {
+    if (S.writingJump === jump) S.writingJump = null;
+  };
+}
+
+export function reportWritingProgress(progress: number) {
+  if (S.mode === "write") setProgress(progress);
+}
+
+export function setSyncMode(mode: ViewMode) {
   if (S.mode === mode) return;
   const prevMode = S.mode;
   if (prevMode === "edit" || prevMode === "split") {
@@ -425,6 +440,12 @@ export function setSyncMode(mode: Mode) {
     }
   }
   S.mode = mode;
+  // 模式切换后旧 ref 可能仍被保留。写作换文不再调用旧源码或预览的滚动方法。
+  if (mode === "write") {
+    S.editor = null;
+    if (S.hidden) detachHiddenEditor(S.hidden);
+    S.preview = null;
+  }
   S.driver = null;
   S.editorTarget = -1;
   S.previewTarget = -1;
@@ -487,7 +508,7 @@ export function markEditorActivity() {
 
 /** 预览原生滚动回调：回环过滤后驱动编辑区。 */
 export function handlePreviewScroll(e: ScrollEvent) {
-  if (S.mode === "edit") return;
+  if (S.mode === "edit" || S.mode === "write") return;
   const viewH = e.size.height;
   const contentH = e.contentSize.height;
   if (viewH > 0) S.previewViewH = viewH;
@@ -584,7 +605,7 @@ async function readEditorOffset() {
   S.polls += 1;
   try {
     const p = await editor.scrollOffset();
-    handleEditorOffset(p.y);
+    if (S.editor === editor) handleEditorOffset(p.y);
   } catch {
     // 编辑器尚未布局：下一帧再读
   } finally {

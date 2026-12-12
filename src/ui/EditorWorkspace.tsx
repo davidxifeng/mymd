@@ -1,6 +1,8 @@
-import { List, View, batch, cleanup, computed, effect, keymap, openUrl, signal, type InputRef, type ListRef } from "nsh";
+import { List, Text, View, batch, cleanup, computed, effect, keymap, openUrl, signal, type InputRef, type ListRef } from "nsh";
 import { Editor, ResizablePanel, ResizablePanelGroup, TextView, type EditorDecoration, type EditorRef, type EditorSearchResult, type TextViewStyles } from "nsh/base";
 import { Vault } from "stoatmd/native";
+import { WritingPane, writingImage, type WritingControls } from "./WritingPane";
+import { openWritingDocument } from "./writingModel";
 import { FindBar } from "./FindBar";
 import { findShortcuts, type FindRequest } from "./findShortcuts";
 import { markdownDecorations } from "./markdownDecorations";
@@ -17,6 +19,7 @@ import {
   bytesToDataUri,
   collectRelativeImageSources,
   mimeTypeForImagePath,
+  resolveVaultImagePath,
   rewriteBlockImages,
 } from "./previewImages";
 import { isExternalUrl } from "./vaultModel";
@@ -54,6 +57,8 @@ type Props = {
   onChange: (value: string) => void;
   mode: ViewMode;
   documentId?: string;
+  /** 同一路径从磁盘重新加载时也要重建富文本会话，隔离撤销历史。 */
+  documentVersion?: number;
   vaultRoot?: string;
   findRequest?: FindRequest;
   searchEnabled?: boolean;
@@ -61,8 +66,10 @@ type Props = {
   initialScrollProgress?: number;
   onScrollProgress?: (documentId: string, progress: number) => void;
   onRevealEditor: () => void;
-  /** 阅读模式视口顶部块（目录滚动高亮用）。 */
+  /** 阅读或写作时视口顶部的块，用于目录高亮。 */
   onVisibleBlock?: (index: number) => void;
+  /** 写作模式回退到源码时，目录也切回按行定位。 */
+  onWritingFallback?: (fallback: boolean) => void;
 };
 
 const editorTextStyles = () => ({
@@ -182,6 +189,40 @@ export function EditorWorkspace(props: Props) {
   const findResult = signal<EditorSearchResult>({ count: 0, current: null });
   const findFocused = signal(false);
   let editor: EditorRef | null = null;
+  let writing: WritingControls | null = null;
+  const imageCache = new Map<string, string>();
+  let imageVault: Vault | null = null;
+  cleanup(() => imageVault?.dispose());
+  const readImage = (root: string, path: string) => {
+    const key = `${root}\u0000${path}`;
+    let uri = imageCache.get(key);
+    if (uri) return uri;
+    try {
+      if (imageVault?.root !== root) {
+        imageVault?.dispose();
+        imageVault = null;
+        imageVault = Vault.open(root);
+      }
+      uri = bytesToDataUri(imageVault.readBytes(path), mimeTypeForImagePath(path));
+      imageCache.set(key, uri);
+      return uri;
+    } catch {
+      return undefined;
+    }
+  };
+  const writingWidth = signal(720);
+  const writingDocument = computed(() => {
+    if (props.mode !== "write") return null;
+    // 重命名不重置会话。没有提供加载序号的宿主以文档路径区分笔记。
+    if (props.documentVersion === undefined) props.documentId;
+    const image = writingImage((src) => {
+      const root = props.vaultRoot;
+      const path = resolveVaultImagePath(props.documentId, src);
+      return root && path ? readImage(root, path) : src;
+    }, () => writingWidth());
+    return openWritingDocument(props.source, image);
+  });
+  effect(() => props.onWritingFallback?.(props.mode === "write" && !writingDocument()));
   // macOS sends Command editing keystrokes through the application keymap
   // before the native editor receives them. Keep the focused state so the
   // fallback bindings only act on the document editor, while find inputs keep
@@ -190,7 +231,6 @@ export function EditorWorkspace(props: Props) {
   let findInput: InputRef | null = null;
   let findGeneration = 0;
   let selectPending = false;
-  const imageCache = new Map<string, string>();
   const shortcuts = findShortcuts();
   const focusFind = () => {
     findInput?.focus();
@@ -203,7 +243,7 @@ export function EditorWorkspace(props: Props) {
     // find field so Command+A/C/X/V stay native to the query input.
     editorFocused.set(false);
     const generation = ++findGeneration;
-    const selected = editor?.selectedText();
+    const selected = writing ? Promise.resolve(writing.selectedText()) : editor?.selectedText();
     if (props.mode === "preview") props.onRevealEditor();
     if (!findOpen()) selectPending = true;
     findOpen.set(true);
@@ -222,7 +262,8 @@ export function EditorWorkspace(props: Props) {
     findOpen.set(false);
     findFocused.set(false);
     findInput = null;
-    editor?.focus();
+    if (writing) writing.focus();
+    else editor?.focus();
     // Keep the fallback command route available immediately. The editor's
     // focus event follows on the next native turn on macOS.
     editorFocused.set(true);
@@ -233,7 +274,8 @@ export function EditorWorkspace(props: Props) {
       openFind();
       return;
     }
-    editor?.run(forward ? "findNext" : "findPrevious");
+    if (writing) writing.moveMatch(forward);
+    else editor?.run(forward ? "findNext" : "findPrevious");
   };
   const onSearchChange = ({ result }: { result: EditorSearchResult }) => {
     findResult.set(result);
@@ -243,13 +285,13 @@ export function EditorWorkspace(props: Props) {
       if (findOpen() && result.count > 0 && result.current == null) editor?.run("findNext");
     }
   };
-  keymap.bind(shortcuts.open, openFind, { when: "always" });
-  keymap.bind(shortcuts.next, () => moveMatch(true), { when: "always" });
-  keymap.bind(shortcuts.previous, () => moveMatch(false), { when: "always" });
+  keymap.bind(shortcuts.open, openFind, { when: "always", overFocused: true });
+  keymap.bind(shortcuts.next, () => moveMatch(true), { when: "always", overFocused: true });
+  keymap.bind(shortcuts.previous, () => moveMatch(false), { when: "always", overFocused: true });
   effect(() => {
     // While the find overlay is mounted, its Input owns Command editing
     // shortcuts even if the native focus transition has not reported yet.
-    if (!editorFocused() || findOpen()) return;
+    if (!editorFocused() || findOpen() || writingDocument()) return;
     const off = keymap.bind({
       "mod+a": () => editor?.run("selectAll"),
       "mod+c": () => editor?.run("copy"),
@@ -297,7 +339,7 @@ export function EditorWorkspace(props: Props) {
     const source = props.source;
     if (source === lastSource) return;
     lastSource = source;
-    if (!findOpen() || !editor) return;
+    if (!findOpen() || !editor || writingDocument()) return;
     const ref = editor;
     const generation = ++findGeneration;
     selectPending = true;
@@ -400,6 +442,32 @@ export function EditorWorkspace(props: Props) {
     decorationCache = { text, preset, mode, value };
     return value;
   };
+  const findBar = () => (
+    <If when={findOpen()}>
+      <View
+        style={{ position: "absolute", top: 10, left: 10, right: 10, zIndex: 10, alignItems: "flex-end", pointerEvents: "box-none" }}
+      >
+        <FindBar
+          query={findQuery()}
+          result={findResult()}
+          inputRef={(node) => { findInput = node; }}
+          onQuery={(query) => {
+            findGeneration += 1;
+            selectPending = query !== findQuery();
+            findQuery.set(query);
+          }}
+          onFocus={(focused) => {
+            findFocused.set(focused);
+            if (focused) editorFocused.set(false);
+          }}
+          onNext={() => moveMatch(true)}
+          onPrevious={() => moveMatch(false)}
+          onClose={closeFind}
+        />
+      </View>
+    </If>
+  );
+
   const editorPane = (isSplit: boolean) => {
     const paneHorizontalPadding = isSplit ? 12 : (editorWidth() >= 760 ? 28 : 16);
     const paneMaxWidth = isSplit ? "100%" : editorMeasureWidth();
@@ -518,29 +586,7 @@ export function EditorWorkspace(props: Props) {
           styles={memoEditorStyles()}
         />
       </View>
-      <If when={findOpen()}>
-        <View
-          style={{ position: "absolute", top: 10, left: 10, right: 10, zIndex: 10, alignItems: "flex-end", pointerEvents: "box-none" }}
-        >
-          <FindBar
-            query={findQuery()}
-            result={findResult()}
-            inputRef={(node) => { findInput = node; }}
-            onQuery={(query) => {
-              findGeneration += 1;
-              selectPending = query !== findQuery();
-              findQuery.set(query);
-            }}
-            onFocus={(focused) => {
-              findFocused.set(focused);
-              if (focused) editorFocused.set(false);
-            }}
-            onNext={() => moveMatch(true)}
-            onPrevious={() => moveMatch(false)}
-            onClose={closeFind}
-          />
-        </View>
-      </If>
+      {findBar()}
     </View>
     );
   };
@@ -622,19 +668,8 @@ export function EditorWorkspace(props: Props) {
       const relImages = collectRelativeImageSources(blocks, props.documentId);
       if (relImages.length > 0) {
         const resolvedMap = new Map<string, string>();
-        const vault = Vault.open(root);
         for (const { rawSrc, resolvedPath } of relImages) {
-          const cacheKey = `${root}\u0000${resolvedPath}`;
-          let uri = imageCache.get(cacheKey);
-          if (!uri) {
-            try {
-              const bytes = vault.readBytes(resolvedPath);
-              uri = bytesToDataUri(bytes, mimeTypeForImagePath(resolvedPath));
-              imageCache.set(cacheKey, uri);
-            } catch {
-              // 图片不存在或读取失败时保持原路径
-            }
-          }
+          const uri = readImage(root, resolvedPath);
           if (uri) resolvedMap.set(rawSrc, uri);
         }
         if (resolvedMap.size > 0) {
@@ -682,8 +717,45 @@ export function EditorWorkspace(props: Props) {
 
   // 组件只运行一次：按模式取内容必须是闭包，在 JSX 里调用才会跟随 props.mode 重建
   const body = () => {
-    setSyncMode(props.mode);
-    if (props.mode === "edit") {
+    const mode = props.mode;
+    if (mode === "write") {
+      const doc = writingDocument();
+      setSyncMode(doc ? "write" : "edit");
+      if (!doc) {
+        return (
+          <View style={{ flex: 1 }}>
+            <Text testID="writing-fallback" style={{
+              paddingHorizontal: 18, paddingVertical: 8, fontSize: 13,
+              color: colors().ink2, backgroundColor: colors().codeBg,
+            }}>{t("writing.fallback")}</Text>
+            {editorPane(false)}
+          </View>
+        );
+      }
+      return (
+        <View style={{ flex: 1, position: "relative" }}>
+          <WritingPane
+            document={doc}
+            readOnly={props.readOnly}
+            maxWidth={editorMeasureWidth()}
+            onWidth={(width) => writingWidth.set(width)}
+            onChange={props.onChange}
+            onVisibleBlock={props.onVisibleBlock}
+            findOpen={findOpen()}
+            query={findQuery()}
+            onFindResult={(result) => findResult.set(result)}
+            onReady={(controls) => {
+              writing = controls;
+              return () => { if (writing === controls) writing = null; };
+            }}
+            onFocus={(focused) => editorFocused.set(focused)}
+          />
+          {findBar()}
+        </View>
+      );
+    }
+    setSyncMode(mode);
+    if (mode === "edit") {
       return <View style={{ flex: 1 }}>{editorPane(false)}</View>;
     }
     if (props.mode === "preview") {

@@ -44,6 +44,20 @@ const zoom = (delta: number) => {
   applyEditorFontSize(editorFontSize() + delta);
 };
 
+/** RichEditor 自带的格式键与视图菜单有重叠（如 ⌥⌘0）。编辑和查找仍由正文、输入框处理。 */
+export function applicationShortcuts(menu: MenuItem[]) {
+  const bindings: Record<string, () => void> = {};
+  for (const group of menu) {
+    if (!("submenu" in group) || group.label === t("menu.edit")) continue;
+    for (const item of group.submenu ?? []) {
+      if (item && "shortcut" in item && item.shortcut && item.onSelect && !item.disabled) {
+        bindings[item.shortcut] = item.onSelect;
+      }
+    }
+  }
+  return bindings;
+}
+
 /** macOS 常规应用菜单；checked/disabled 来自调用方读取的实时信号。 */
 export function appMenu(state: AppMenuState, handlers: AppMenuHandlers): MenuItem[] {
   const settingsItem = {
@@ -112,7 +126,8 @@ export function appMenu(state: AppMenuState, handlers: AppMenuHandlers): MenuIte
       submenu: [
         {
           label: t("menu.view.sidebar"),
-          shortcut: "mod+b",
+          // 写作模式把 ⌘B 留给富文本编辑器的加粗命令。
+          shortcut: state.mode === "write" ? "mod+alt+b" : "mod+b",
           checked: state.sidebarVisible,
           onSelect: handlers.toggleSidebar,
         },
@@ -127,6 +142,7 @@ export function appMenu(state: AppMenuState, handlers: AppMenuHandlers): MenuIte
         modeItem("edit", "mode.edit", "mod+1"),
         modeItem("split", "mode.split", "mod+2"),
         modeItem("preview", "mode.preview", "mod+3"),
+        modeItem("write", "mode.write", "mod+4"),
         { type: "separator" },
         { label: t("menu.zoomIn"), shortcut: "mod+plus", onSelect: () => zoom(1) },
         { label: t("menu.zoomOut"), shortcut: "mod+minus", onSelect: () => zoom(-1) },

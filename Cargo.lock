@@ -2560,7 +2560,9 @@ name = "nsh-app-stoatmd"
 version = "0.1.0"
 dependencies = [
  "dispatch2",
+ "markdown",
  "notify",
+ "nsh-base",
  "nsh-core",
  "nsh-dev",
  "nsh-engine",

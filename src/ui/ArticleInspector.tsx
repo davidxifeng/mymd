@@ -28,7 +28,7 @@ type Props = {
   createdMs: number;
   modifiedMs: number;
   path: string;
-  /** 阅读模式下的视口顶部块；滚动高亮用。 */
+  /** 阅读、写作模式下的视口顶部块，用于滚动高亮。 */
   visibleBlock: number;
   onJump: (heading: OutlineEntry) => void;
 };
@@ -119,10 +119,10 @@ function SectionTitle(props: { children: any }) {
 export function ArticleInspector(props: Props) {
   const activeId = signal("");
 
-  // 目录页签才需要滚动监听：源码/分栏读编辑器偏移，阅读读预览可见块。
+  // 目录页签才需要滚动监听。源码和分栏读编辑器偏移，阅读和写作读可见块。
   effect(() => {
     if (props.tab !== "outline") return;
-    if (props.mode === "preview") {
+    if (props.mode === "preview" || props.mode === "write") {
       activeId.set(activeHeadingFromBlock(props.model.headings, props.visibleBlock));
       return;
     }

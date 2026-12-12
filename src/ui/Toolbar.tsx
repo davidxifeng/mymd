@@ -8,7 +8,7 @@ import { t } from "./i18n";
 import { colors } from "./theme";
 import { controlFocusStyle, controlHoverStyle, controlPressStyle, iconButtonStyle, motion } from "./chrome";
 
-export type ViewMode = "edit" | "split" | "preview";
+export type ViewMode = "edit" | "split" | "preview" | "write";
 /** 左栏：展开 / 隐藏。 */
 export type SidebarMode = "expanded" | "hidden";
 
@@ -79,7 +79,7 @@ export function WindowBar(props: Props) {
   const hovered = signal(false);
   const revealed = () => hovered();
   // 两翼等宽，并分别避开各平台的系统窗口按钮。
-  const wingWidth = () => Math.max(titleBar().left + 42, titleBar().right + 116);
+  const wingWidth = () => Math.max(titleBar().left + 42, titleBar().right + 148);
   return (
     <View
       testID="window-bar"

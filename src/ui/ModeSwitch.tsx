@@ -49,7 +49,7 @@ function ModeButton(props: {
   );
 }
 
-/** 源码 / 分栏 / 阅读：静息时低对比度保留当前模式反馈，悬停显露完整分段控件外观。 */
+/** 源码 / 分栏 / 阅读 / 写作：静息时低对比度保留当前模式反馈，悬停显露完整分段控件外观。 */
 export function ModeSwitch(props: Props) {
   const ink = () => colors().ink2;
   const active = () => colors().ink;
@@ -96,6 +96,15 @@ export function ModeSwitch(props: Props) {
         onPress={() => props.onMode("preview")}
       >
         <Icon name="eye" color={props.mode === "preview" ? active() : ink()} size={16} />
+      </ModeButton>
+      <ModeButton
+        id="mode-write"
+        label={t("mode.write")}
+        active={props.mode === "write"}
+        revealed={props.revealed !== false}
+        onPress={() => props.onMode("write")}
+      >
+        <Icon name="pencil" color={props.mode === "write" ? active() : ink()} size={16} />
       </ModeButton>
     </View>
   );

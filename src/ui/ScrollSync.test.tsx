@@ -216,3 +216,18 @@ test("ScrollSync：笔记滚动位置持久记忆，切换笔记与重启后自�
     return s.em > 0 && s.pm > 0 && s.e > 1000 && Math.abs(s.e / s.em - savedRatio) < 0.05 && Math.abs(s.p / s.pm - savedRatio) < 0.05;
   }, { timeout: 10000 });
 });
+
+test("写作：沿用滚动进度，按目录跳到指定块，切回源码保留进度", async () => {
+  const app = await open("./ScrollSync.harness.tsx", { width: 1200, height: 800, platform: "macos" });
+  const visible = () => Number(app.texts().find((v) => v.startsWith("block-"))?.slice(6));
+  await app.waitUntil(() => snap(app).em > 0);
+  await app.hover("id:pane-editor");
+  await app.scroll("id:pane-editor", 1400);
+  await app.waitUntil(() => snap(app).e > 800);
+  await app.press("id:mode-write");
+  await app.waitUntil(() => visible() > 3 && visible() < 60);
+  await app.press("id:jump-writing");
+  await app.waitUntil(() => Math.abs(visible() - 90) <= 2);
+  await app.press("id:mode-edit");
+  await app.waitUntil(() => Math.abs(snap(app).e / snap(app).em - 0.5) < 0.1);
+});

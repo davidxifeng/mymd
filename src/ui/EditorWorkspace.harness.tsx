@@ -1,4 +1,4 @@
-import { Text, View, host, mount, signal } from "nsh";
+import { Text, View, batch, host, mount, signal } from "nsh";
 import { Button, Input } from "nsh/base";
 import { applyRenderMode, restoreRenderMode } from "./documentAppearance";
 import { applyTheme, restoreTheme } from "./theme";
@@ -13,8 +13,9 @@ const NOTE = "# hi\n\n```ts\nconst a = 1;\n```\n\nhi HI\n中文😀 中文😀\n
 function Harness() {
   if (host.params.locale === "en") setLocalePref("en");
   const mode = signal<ViewMode>("split");
-  const source = signal(NOTE);
-  const preview = signal(NOTE);
+  const initial = typeof host.params.note === "string" ? host.params.note : NOTE;
+  const source = signal(initial);
+  const preview = signal(initial);
   const documentId = signal("first.md");
   return (
     <View style={{ flex: 1, flexDirection: "column" }}>
@@ -26,11 +27,15 @@ function Harness() {
         title="写作的框架"
         showModes
         mode={mode()}
-        onMode={(m) => mode.set(m)}
+        onMode={(m) => batch(() => {
+          source.set(preview());
+          mode.set(m);
+        })}
       />
       <EditorWorkspace
         source={source()}
         preview={preview()}
+        readOnly={host.params.readOnly === true}
         onChange={(value) => preview.set(value)}
         mode={mode()}
         onRevealEditor={() => mode.set("split")}

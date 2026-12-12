@@ -10,6 +10,8 @@ license = "PolyForm-Noncommercial-1.0.0"
 publish = false
 
 [dependencies]
+markdown = "1.0.0"
+nsh-base = { version = "=0.9.0", default-features = false, features = ["rich-editor"] }
 nsh-core = "=0.9.0"
 stoatmd-core = { path = "crates/stoatmd-core" }
 notify = "7"

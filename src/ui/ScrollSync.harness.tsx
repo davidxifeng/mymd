@@ -1,14 +1,16 @@
 import { Text, View, mount, signal } from "nsh";
 import { EditorWorkspace } from "./EditorWorkspace";
 import { loadSavedScrollMap, saveScrollMap } from "./prefs";
-import { scrollPreviewTo, scrollSyncSnapshot } from "./scrollSync";
+import { scrollEditorToLine, scrollPreviewTo, scrollSyncSnapshot } from "./scrollSync";
+import type { ViewMode } from "./Toolbar";
 import { applyEditorFontSize } from "./typography";
 const section = (i: number) =>
   `## 第 ${i + 1} 节\n\n这一节用来把预览撑高，正文混合中文与 english words，滚动同步时两侧比例应基本一致。\n\n- 第一点 ${i + 1}\n- 第二点 ${i + 1}\n- 第三点 ${i + 1}`;
 
 const DOC = Array.from({ length: 60 }, (_, i) => section(i)).join("\n\n");
 const docText = signal(DOC);
-const mode = signal<"edit" | "split" | "preview">("split");
+const mode = signal<ViewMode>("split");
+const visible = signal(0);
 const DOC_B = Array.from({ length: 40 }, (_, i) => `## 另一篇 第 ${i + 1} 节\n\n这是第二篇文档的内容。`).join("\n\n");
 const docId = signal<string>("doc-a.md");
 const scrollMap = signal<Map<string, number>>(new Map());
@@ -41,6 +43,7 @@ function Harness() {
             preview={activePreview()}
             onChange={() => {}}
             mode={mode()}
+            onVisibleBlock={(index) => visible.set(index)}
             documentId={docId()}
             initialScrollProgress={scrollMap().get(docId()) ?? 0}
             onScrollProgress={(id, progress) => {
@@ -83,6 +86,12 @@ function Harness() {
         </View>
         <View testID="mode-preview" role="button" onPress={() => mode.set("preview")}>
           <Text>preview</Text>
+        </View>
+        <View testID="mode-write" role="button" onPress={() => mode.set("write")}>
+          <Text>write</Text>
+        </View>
+        <View testID="jump-writing" role="button" onPress={() => scrollEditorToLine(240, 90)}>
+          <Text>{`block-${visible()}`}</Text>
         </View>
         <View testID="switch-doc-b" role="button" onPress={() => docId.set("doc-b.md")}>
           <Text>doc-b</Text>

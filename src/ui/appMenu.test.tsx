@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { appMenu, type AppMenuHandlers, type AppMenuState } from "./appMenu";
+import { appMenu, applicationShortcuts, type AppMenuHandlers, type AppMenuState } from "./appMenu";
 import {
   DEFAULT_EDITOR_FONT_SIZE,
   DEFAULT_FONT_SIZE,
@@ -89,9 +89,34 @@ test("应用菜单：View 含侧栏 / 目录栏 / 模式 / 缩放 / 主题 / 宽
   expect(find(colors, "Color")?.checked).toBe(true);
 });
 
+test("应用菜单：写作模式可以用 ⌘4 切换并保留 ⌘B 给粗体", () => {
+  let selected = "";
+  const view = top(appMenu(state({ mode: "write" }), {
+    ...handlers(), setMode: (mode) => { selected = mode; },
+  }) as Item[], "View");
+  const writing = find(view, "Writing");
+  expect(writing?.checked).toBe(true);
+  expect(writing?.shortcut).toBe("mod+4");
+  expect(find(view, "File Tree")?.shortcut).toBe("mod+alt+b");
+  writing?.onSelect?.();
+  expect(selected).toBe("write");
+});
+
 test("应用菜单：无笔记时 Contents Panel 禁用", () => {
   const menu = appMenu(state({ noteOpen: false }), handlers()) as Item[];
   expect(find(top(menu, "View"), "Contents Panel")?.disabled).toBe(true);
+});
+
+test("应用菜单：写作正文保留格式键和查找键，应用接管文件树、目录、视图快捷键", () => {
+  const keys = applicationShortcuts(appMenu(state({ mode: "write" }), handlers()));
+  expect(Object.keys(keys)).toContain("mod+alt+b");
+  expect(Object.keys(keys)).toContain("mod+alt+0");
+  expect(Object.keys(keys)).toContain("mod+1");
+  expect(Object.keys(keys)).not.toContain("mod+b");
+  expect(Object.keys(keys)).not.toContain("mod+f");
+  expect(Object.keys(keys)).not.toContain("mod+z");
+  const empty = applicationShortcuts(appMenu(state({ noteOpen: false }), handlers()));
+  expect(Object.keys(empty)).not.toContain("mod+alt+0");
 });
 
 test("应用菜单：Zoom In / Actual Size 同时调整阅读与编辑字号", () => {

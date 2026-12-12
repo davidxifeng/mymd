@@ -1,5 +1,5 @@
 import { uiTextSize, uiLineHeight } from "./typography";
-import { Clipboard, Text, View, cleanup, computed, effect, keymap, openUrl, signal } from "nsh";
+import { Clipboard, Text, View, batch, cleanup, computed, effect, keymap, openUrl, signal } from "nsh";
 import { AlertDialog, Button, Dialog, Input, ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { Menu, currentWindow } from "nsh/desktop";
 import { StoatMeta, Vault, VaultDialog, type VaultEntryDto } from "stoatmd/native";
@@ -28,7 +28,7 @@ import { checkLatestVersion } from "./macosUpdates";
 import { Sidebar } from "./Sidebar";
 import { colors, statusColor, themeId } from "./theme";
 import { renderMode } from "./documentAppearance";
-import { appMenu } from "./appMenu";
+import { appMenu, applicationShortcuts } from "./appMenu";
 import { chromeColors, controlFocusStyle, controlHoverStyle, controlPressStyle, motion } from "./chrome";
 import { SIDEBAR_WIDTH, WINDOW_BAR_HEIGHT, WindowBar, type SidebarMode, type ViewMode } from "./Toolbar";
 import {
@@ -67,6 +67,7 @@ export function MacShell() {
   const inspectorTab = signal<InspectorTab>("outline");
   /** 阅读模式视口顶部块，供目录滚动高亮。 */
   const visibleBlock = signal(0);
+  const writingFallback = signal(false);
   const windowWidth = signal(0);
   const windowHeight = signal(0);
   const vault = signal<Vault | null>(null);
@@ -87,6 +88,7 @@ export function MacShell() {
   const opened = signal<OpenedNote | null>(null);
   /** 打开笔记时的正文，作为 Editor 的 value；键入期间不再回灌。 */
   const draft = signal("");
+  const documentVersion = signal(0);
   /** 延迟同步给 Markdown 预览的正文，避免每次按键重排整篇。 */
   const previewDraft = signal("");
   const status = signal("");
@@ -277,10 +279,13 @@ export function MacShell() {
       if (gen !== openGen) return;
       liveText = note.content;
       cancelPreview();
-      opened.set(note);
-      visibleBlock.set(0);
-      draft.set(note.content);
-      previewDraft.set(note.content);
+      batch(() => {
+        opened.set(note);
+        documentVersion.set(gen);
+        visibleBlock.set(0);
+        draft.set(note.content);
+        previewDraft.set(note.content);
+      });
       selectedNoteId.set(note.path);
       folderId.set(parentOf(note.path));
       lastNoteId = note.path;
@@ -675,10 +680,13 @@ export function MacShell() {
   };
 
   const changeMode = (m: ViewMode) => {
+    if (m === mode()) return;
     // 切换模式会重建编辑区：先把最新正文同步过去，预览也立即跟上
-    if (liveText !== draft()) draft.set(liveText);
-    flushPreview();
-    mode.set(m);
+    batch(() => {
+      if (liveText !== draft()) draft.set(liveText);
+      flushPreview();
+      mode.set(m);
+    });
   };
 
   const cycleSidebar = () => {
@@ -731,7 +739,7 @@ export function MacShell() {
 
   // 应用菜单：只在菜单项实际依赖的状态变化时才重建原生 NSMenu，避免同步阶段抖动反复重绘菜单。
   let lastMenuKey = "";
-  effect(() => {
+  const menu = computed<ReturnType<typeof appMenu>>((previous) => {
     const findKeys = findShortcuts();
     const menuState = {
       mode: mode(),
@@ -745,9 +753,9 @@ export function MacShell() {
       findKeys,
     };
     const key = `${locale()}|${menuState.mode}|${menuState.sidebarVisible}|${menuState.inspectorOpen}|${menuState.noteOpen}|${menuState.theme}|${menuState.readerWidth}|${menuState.renderMode}|${menuState.searchEnabled}`;
-    if (key === lastMenuKey) return;
+    if (previous && key === lastMenuKey) return previous;
     lastMenuKey = key;
-    Menu.setApplicationMenu(appMenu(
+    return appMenu(
       menuState,
       {
         openSettings: () => openSettings("appearance"),
@@ -759,7 +767,12 @@ export function MacShell() {
         setMode: (m) => changeMode(m),
         find: requestFind,
       },
-    ));
+    );
+  });
+  effect(() => {
+    const items = menu();
+    Menu.setApplicationMenu(items);
+    return keymap.bind(applicationShortcuts(items), { when: "always", overFocused: true });
   });
 
   // 外部改文件：轮询递归监视事件（含子目录）
@@ -841,7 +854,7 @@ export function MacShell() {
       scrollPreviewToIndex(heading.blockIndex);
       return;
     }
-    scrollEditorToLine(heading.line);
+    scrollEditorToLine(heading.line, heading.blockIndex);
   };
 
   // 文章栏打开时 Escape 收起；有弹窗时不抢占，留给弹窗自己处理
@@ -851,15 +864,13 @@ export function MacShell() {
     const off = keymap.bind("escape", () => inspectorOpen.set(false));
     cleanup(off);
   });
-  // 菜单里的「设置…」在无头/无系统菜单的环境也走这条快捷键
-  keymap.bind("mod+,", () => openSettings("appearance"));
 
   const renderInspector = () => (
     <ArticleInspector
       tab={inspectorTab()}
       onTab={(tab) => inspectorTab.set(tab)}
       onClose={() => inspectorOpen.set(false)}
-      mode={mode()}
+      mode={mode() === "write" && writingFallback() ? "edit" : mode()}
       model={article()}
       createdMs={opened()?.createdMs ?? 0}
       modifiedMs={opened()?.mtimeMs ?? 0}
@@ -1032,11 +1043,13 @@ export function MacShell() {
                     onChange={onDraftChange}
                     mode={mode()}
                     documentId={opened()?.path}
+                    documentVersion={documentVersion()}
                     vaultRoot={vaultRoot() ?? undefined}
                     findRequest={findRequest()}
                     searchEnabled={searchEnabled()}
                     onRevealEditor={() => changeMode("split")}
                     onVisibleBlock={(index) => visibleBlock.set(index)}
+                    onWritingFallback={(fallback) => writingFallback.set(fallback)}
                     initialScrollProgress={opened() ? (scrollMap.get(normalizeVaultPath(opened()!.path)) ?? 0) : 0}
                     onScrollProgress={recordScrollProgress}
                     onOpenLink={(href) => {
