@@ -10,7 +10,7 @@ import { kamiMonoFamily } from "./kami";
 import { attachWritingScroll, currentScrollProgress, reportWritingProgress } from "./scrollSync";
 import { colors } from "./theme";
 import { documentFontFamily, fontSize, lineHeightPx, systemFonts, uiTextSize } from "./typography";
-import { blockPositions, FIND_PLUGIN, writingMatches, type WritingDocument } from "./writingModel";
+import { FIND_PLUGIN, watchWritingInput, writingMatches, writingOutline, type WritingDocument } from "./writingModel";
 
 /** 图片的库内路径只在显示时解析，编辑和复制仍用原始 Markdown 路径。 */
 export function writingImage(resolve: (src: string) => string | undefined, availableWidth: () => number) {
@@ -51,6 +51,7 @@ export type WritingControls = {
 
 type Props = {
   document: WritingDocument;
+  previewBlocks: { type: string }[];
   readOnly?: boolean;
   maxWidth: number | "100%";
   findOpen: boolean;
@@ -163,6 +164,7 @@ function formatMenu(session: RichEditorSession) {
 export function WritingPane(props: Props) {
   const doc = props.document;
   const { session } = doc;
+  cleanup(watchWritingInput(session));
   let ref: RichEditorRef | null = null;
   const styles = computed(writingStyles);
   const selection = signal<RichEditorSelection | null>(null);
@@ -174,7 +176,7 @@ export function WritingPane(props: Props) {
   };
   const positions = computed(() => {
     revision();
-    return blockPositions(session.doc);
+    return writingOutline(session.doc, props.previewBlocks);
   });
 
   let matches: ReturnType<typeof writingMatches> = [];
@@ -214,7 +216,7 @@ export function WritingPane(props: Props) {
     },
   }));
   cleanup(attachWritingScroll((index) => {
-    const pos = positions()[index];
+    const pos = positions().jump(index);
     if (pos !== undefined) ref?.scrollToPosition(pos, { block: "start", animated: false });
   }));
 
@@ -232,11 +234,12 @@ export function WritingPane(props: Props) {
         onLayout={({ bounds }) => props.onWidth(bounds.size.width - 48)}
         styles={styles()}
         scrollMargin={{ top: props.findOpen ? 60 : 20, bottom: 28 }}
-        onFocus={() => props.onFocus(true)}
+        onFocus={() => { if (!props.readOnly) doc.finishPart?.(); props.onFocus(true); }}
         onBlur={() => props.onFocus(false)}
         onSelectionChange={({ selection: s }) => selection.set(!s.empty && s.kind === "text" ? s : null)}
         bubbleMenu={bubbleMenu()}
         onChange={({ change }) => {
+          doc.refreshParts?.();
           props.onChange(doc.source());
           revision.set(change.revision);
         }}
@@ -253,10 +256,7 @@ export function WritingPane(props: Props) {
           reportWritingProgress(max > 0 ? offset.y / max : 0);
           if (props.onVisibleBlock) {
             const top = session.posAtCoords({ x: 26, y: offset.y + 12 }) ?? 0;
-            const starts = positions();
-            let i = 0;
-            while (i + 1 < starts.length && starts[i + 1] <= top) i++;
-            props.onVisibleBlock(i);
+            props.onVisibleBlock(positions().at(top));
           }
         }}
       />

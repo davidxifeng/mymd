@@ -2,7 +2,7 @@ import { List, Text, View, batch, cleanup, computed, effect, keymap, openUrl, si
 import { Editor, ResizablePanel, ResizablePanelGroup, TextView, type EditorDecoration, type EditorRef, type EditorSearchResult, type TextViewStyles } from "nsh/base";
 import { Vault } from "stoatmd/native";
 import { WritingPane, writingImage, type WritingControls } from "./WritingPane";
-import { openWritingDocument } from "./writingModel";
+import { openWritingNote } from "./WritingParts";
 import { FindBar } from "./FindBar";
 import { findShortcuts, type FindRequest } from "./findShortcuts";
 import { markdownDecorations } from "./markdownDecorations";
@@ -220,7 +220,9 @@ export function EditorWorkspace(props: Props) {
       const path = resolveVaultImagePath(props.documentId, src);
       return root && path ? readImage(root, path) : src;
     }, () => writingWidth());
-    return openWritingDocument(props.source, image);
+    return openWritingNote(props.source, image, {
+      width: writingWidth, readOnly: () => !!props.readOnly, onChange: value => props.onChange(value),
+    });
   });
   effect(() => props.onWritingFallback?.(props.mode === "write" && !writingDocument()));
   // macOS sends Command editing keystrokes through the application keymap
@@ -736,6 +738,7 @@ export function EditorWorkspace(props: Props) {
         <View style={{ flex: 1, position: "relative" }}>
           <WritingPane
             document={doc}
+            previewBlocks={previewBlocks()}
             readOnly={props.readOnly}
             maxWidth={editorMeasureWidth()}
             onWidth={(width) => writingWidth.set(width)}

@@ -30,3 +30,5 @@ screenshots/
 # local design/agent tooling state
 .claude/
 .impeccable/
+
+/.cache

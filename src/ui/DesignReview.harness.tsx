@@ -61,6 +61,34 @@ Head south past the white marker before the tide turns, then write up the compar
 *Filed under Field Notes / Coast.*
 `;
 
+const MIXED_NOTE = `---
+tags: [旅行, 海岸]
+date: 2026-06-21
+---
+
+# 海边散记
+
+清晨六点，潮水刚退到第二道礁石。[^tide] 木栈道上还留着昨夜的雨水，风很轻，能听见白鹭振翅的声音。
+
+## 北岸步道
+
+沿着栈道走了 **两公里**，从木桥到灯塔一共用了 $t = 0.5$ 小时。算了算平均速度。
+
+$$
+v = \\frac{s}{t} = 4\\,\\mathrm{km/h}
+$$
+
+<!-- 补一张灯塔的照片 -->
+
+## 下一次出发
+
+- [x] 整理清晨的照片
+- [ ] 对照[潮汐表][tides]确认明天的时间
+
+[^tide]: 潮位来自木桥下的刻度尺，记录时海面平静。
+
+[tides]: ./潮汐表.md`;
+
 const SLOW_NOTE = `# MausBot 资料
 
 ## 当前状态
@@ -127,7 +155,8 @@ const NOTES: NoteItem[] = [
 ];
 
 function Harness() {
-  setLocalePref("en");
+  const mixed = host.params.note === "mixed";
+  setLocalePref(mixed ? "zh" : "en");
   const theme = (host.params.theme ?? "merino-light") as ThemeId;
   const preset = themePreset(theme);
   themeId.set(preset.id);
@@ -137,8 +166,8 @@ function Harness() {
   const inspector = host.params.inspector === true;
   const empty = host.params.empty === true;
   const sidebar = host.params.sidebar !== false;
-  const note = host.params.note === "slow" ? SLOW_NOTE : NOTE;
-  const noteTitle = host.params.note === "slow" ? "MausBot 资料" : "Coastal Field Notes";
+  const note = mixed ? MIXED_NOTE : host.params.note === "slow" ? SLOW_NOTE : NOTE;
+  const noteTitle = mixed ? "海边散记" : host.params.note === "slow" ? "MausBot 资料" : "Coastal Field Notes";
 
   return (
     <View

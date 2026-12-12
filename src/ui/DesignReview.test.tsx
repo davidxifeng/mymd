@@ -31,3 +31,24 @@ test("macOS design review: shell in light and dark, all modes", async () => {
     console.log("design-review capture skipped:", String(err));
   }
 });
+
+test("macOS design review: in-place Markdown editing", async () => {
+  const app = await open("./DesignReview.harness.tsx", {
+    platform: "macos", width: 1000, height: 830,
+    host: { params: { mode: "write", note: "mixed", sidebar: false } },
+  });
+  const dir = "screenshots/design-review/current";
+  try {
+    await app.screenshot(dir + "/writing-mixed.png");
+  } catch (e) {
+    if (String(e).includes("a screenshot needs a real platform")) return;
+    throw e;
+  }
+  for (const kind of ["yaml", "footnoteRef", "math", "formula"]) {
+    await app.press("id:writing-" + kind);
+    await app.waitUntil(() => app.shows("id:writing-part-input"), { timeout: 2200 });
+    await app.wait(200);
+    await app.screenshot(dir + "/writing-" + kind + ".png");
+    await app.press("id:writing-apply");
+  }
+});
