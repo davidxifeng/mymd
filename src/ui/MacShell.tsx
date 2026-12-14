@@ -1,7 +1,7 @@
 import { uiTextSize, uiLineHeight } from "./typography";
 import { Clipboard, Text, View, batch, cleanup, computed, effect, keymap, openUrl, signal } from "nsh";
 import { AlertDialog, Button, Dialog, Input, ResizablePanel, ResizablePanelGroup } from "nsh/base";
-import { Menu, currentWindow } from "nsh/desktop";
+import { Application, Menu, currentWindow } from "nsh/desktop";
 import { StoatMeta, Vault, VaultDialog, type VaultEntryDto } from "stoatmd/native";
 import { readerWidth, restoreReaderWidth } from "./readerWidth";
 import { ArticleInspector, type InspectorTab } from "./ArticleInspector";
@@ -58,7 +58,7 @@ const NARROW_OVERLAY = 920;
 /** Mac 两栏壳：左栏文件树 + 内嵌画布（编辑/预览） + 可收起文章栏。 */
 export function MacShell() {
   const win = currentWindow();
-  win.set({ title: "StoatMD", titleBar: { style: "hidden", height: WINDOW_BAR_HEIGHT } });
+  win.set({ title: "StoatMD", closeOnPress: false, titleBar: { style: "hidden", height: WINDOW_BAR_HEIGHT } });
   const sidebarMode = signal<SidebarMode>("expanded");
   const sidebarWidth = signal(SIDEBAR_WIDTH);
   const mode = signal<ViewMode>("split");
@@ -266,17 +266,17 @@ export function MacShell() {
       void openNote(v, fallback.id, false, false);
       return;
     }
-    clearEditor();
+    if (!opened()?.dirty) clearEditor();
   };
 
   const openNote = async (v: Vault, path: string, skipFlush = false, reveal = true) => {
     const gen = ++openGen;
-    // 冲突时选「重新加载」即丢弃本地改动：跳过 flush，也避免等外层 doSave 持有的 saving 造成死锁
-    if (!skipFlush) await flushSave();
+    // 只有明确选择「重新加载」才允许丢弃冲突的草稿，且不能等待自身的保存任务。
+    if (!skipFlush && !(await flushSave())) return;
     if (gen !== openGen) return;
     try {
       const note = await readNote(v, path);
-      if (gen !== openGen) return;
+      if (gen !== openGen || v !== vault() || (!skipFlush && opened()?.dirty)) return;
       liveText = note.content;
       cancelPreview();
       batch(() => {
@@ -339,28 +339,22 @@ export function MacShell() {
   };
 
   const openVaultAt = async (root: string, failOnError = false) => {
-    await flushSave();
+    if (!(await flushSave())) return;
     flushScrollSave();
     try {
       const v = Vault.open(root);
+      // 在新库可见前同步卸下旧文档，避免偏好加载期间把旧草稿写进新库。
+      clearEditor();
       vault.set(v);
       vaultRoot.set(v.root);
       await restoreReaderWidth(v.root);
       await saveRoot(v.root);
       win.set({ title: `StoatMD — ${vaultNameFromRoot(v.root)}` });
       folderId.set("");
-      selectedNoteId.set("");
       expandedFolders.set(await loadSavedExpandedFolders(v.root));
       scrollMap = await loadSavedScrollMap(v.root);
       lastNoteId = normalizeVaultPath((await loadSavedLastNote(v.root)) ?? "");
       query.set("");
-      opened.set(null);
-      inspectorOpen.set(false);
-      visibleBlock.set(0);
-      liveText = "";
-      draft.set("");
-      cancelPreview();
-      previewDraft.set("");
       selfWrites.clear();
       refreshTree(v, "");
       status.set("");
@@ -393,7 +387,7 @@ export function MacShell() {
   const createNote = async () => {
     const v = vault();
     if (!v) return;
-    await flushSave();
+    if (!(await flushSave())) return;
     const path = nextUntitledPath(folderId(), notes());
     const body = `# ${titleFromName(path.split("/").pop() || "untitled")}\n\n`;
     try {
@@ -441,7 +435,7 @@ export function MacShell() {
       closeRename();
       return;
     }
-    await flushSave();
+    if (!(await flushSave())) return;
     const wasOpen = opened()?.path === from;
     try {
       v.rename(from, result.path);
@@ -463,7 +457,7 @@ export function MacShell() {
   };
 
   const duplicateNote = async (v: Vault, id: string) => {
-    await flushSave();
+    if (!(await flushSave())) return;
     try {
       const source = v.read(id);
       const target = duplicateNotePath(
@@ -495,7 +489,7 @@ export function MacShell() {
       ],
     });
     if (action !== "trash") return;
-    await flushSave();
+    if (!(await flushSave())) return;
     try {
       v.trash(path);
       markSelfWrite(path);
@@ -574,7 +568,7 @@ export function MacShell() {
   };
 
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
-  let saving = false;
+  let saving: Promise<boolean> | null = null;
 
   const scheduleSave = () => {
     if (saveTimer) clearTimeout(saveTimer);
@@ -585,28 +579,34 @@ export function MacShell() {
   };
 
   const flushSave = async () => {
+    if (conflictOpen()) return false;
     if (saveTimer) {
       clearTimeout(saveTimer);
       saveTimer = null;
     }
-    // 等正在进行的写盘落定，再补存一次（避免切笔记时丢掉最后几个字）
-    while (saving) {
-      await new Promise<void>((resolve) => setTimeout(resolve, 10));
-    }
+    // 复用正在写盘的任务。若写盘期间又有输入，补存最新正文。
+    if (saving && !(await saving)) return false;
     await doSave();
+    return !saving && !opened()?.dirty && !conflictOpen();
   };
 
-  const doSave = async () => {
+  const doSave = () => {
+    if (saving) return saving;
     const v = vault();
     const cur = opened();
-    if (!v || !cur || !cur.dirty || saving) return;
-    saving = true;
+    if (!v || !cur?.dirty || conflictOpen()) return;
+    saving = writeDraft(v, cur).finally(() => { saving = null; });
+    return saving;
+  };
+
+  const writeDraft = async (v: Vault, cur: OpenedNote) => {
     const content = liveText;
     setStatus(t("vault.saving"));
     try {
       const result = await writeFileAsync(v, cur.path, content, cur.mtimeMs);
       if (result.conflict) {
         await handleConflict(v, cur.path);
+        return !opened()?.dirty;
       } else {
         markSelfWrite(cur.path);
         patchNoteMtime(cur.path, result.mtimeMs);
@@ -623,10 +623,10 @@ export function MacShell() {
           if (stillDirty) scheduleSave();
         }
       }
+      return true;
     } catch (err) {
       setStatus(String(err));
-    } finally {
-      saving = false;
+      return false;
     }
   };
 
@@ -665,15 +665,49 @@ export function MacShell() {
         await openNote(v, path, true, false);
         setStatus(t("vault.reloaded"), true);
       }
+    } catch (err) {
+      setStatus(String(err));
     } finally {
       conflictOpen.set(false);
     }
   };
 
+  // 关闭主窗口和退出应用都要先保存。写入失败或有新编辑时保留窗口。
+  let closing = false;
+  let quitRequested = false;
+  const saveAndClose = async (quit: boolean) => {
+    if (conflictOpen()) {
+      if (quit) Application.cancelQuitRequest();
+      return;
+    }
+    quitRequested ||= quit;
+    if (closing) return;
+    closing = true;
+    let approved = false;
+    try {
+      if (!(await flushSave())) return;
+      if (quitRequested) {
+        Application.quit();
+        approved = true;
+      } else {
+        win.close();
+      }
+    } finally {
+      if (quitRequested && !approved) Application.cancelQuitRequest();
+      closing = false;
+      quitRequested = false;
+    }
+  };
+  Application.setQuitRequestOptions({ system: true });
+  cleanup(win.on("closePress", () => { void saveAndClose(false); }));
+  cleanup(Application.on("quitRequest", () => { void saveAndClose(true); }));
+
   const onDraftChange = (value: string) => {
-    liveText = value;
     const cur = opened();
-    if (!cur) return;
+    if (!cur || value === liveText) return;
+    // 读笔记期间输入的文字优先于先前发出的读取请求。
+    openGen += 1;
+    liveText = value;
     if (!cur.dirty) opened.set({ ...cur, dirty: true });
     scheduleSave();
     schedulePreview();
